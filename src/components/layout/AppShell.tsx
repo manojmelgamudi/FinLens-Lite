@@ -1,7 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeftRight,
-  Bell,
   CalendarDays,
   ChartNoAxesCombined,
   CheckCircle2,
@@ -20,7 +19,6 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useFinance } from '../../context/FinanceContext';
-import { computeInstallmentStatus, formatCurrency, getTodayISO } from '../../utils/calculations';
 import { BrandLogo, BrandName } from '../common/BrandLogo';
 import { BottomSheet } from '../common/BottomSheet';
 import { PWAInstallButton } from '../common/PWAInstallButton';
@@ -51,7 +49,6 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
 }) => {
   const {
-    dataset,
     syncState,
     pendingQueue,
     syncNow,
@@ -62,26 +59,14 @@ export const AppShell: React.FC<AppShellProps> = ({
   } = useFinance();
 
   const [moreOpen, setMoreOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
-
-  const todayISO = getTodayISO();
-  const emiAlerts = useMemo(() => {
-    return dataset.emiSchedule
-      .map((i) => ({ ...i, status: computeInstallmentStatus(i, todayISO) }))
-      .filter(
-        (i) =>
-          i.remainingAmount > 0.01 &&
-          (i.status === 'Overdue' || i.dueDate === todayISO)
-      )
-      .slice(0, 6);
-  }, [dataset.emiSchedule, todayISO]);
 
   const syncMeta = () => {
     switch (syncState) {
       case 'syncing':
         return {
-          icon: <RefreshCw className="w-4 h-4 animate-spin text-[#1677FF] shrink-0" />,
+          icon: <RefreshCw className="w-5 h-5 animate-spin text-[#1677FF] shrink-0" />,
+          iconBg: 'bg-[#1677FF]/10',
           label: 'Syncing...',
           sub: 'Updating Google Sheets',
           color: 'text-[#1677FF]',
@@ -89,7 +74,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         };
       case 'offline':
         return {
-          icon: <CloudOff className="w-4 h-4 text-[#F59E0B] shrink-0" />,
+          icon: <CloudOff className="w-5 h-5 text-[#F59E0B] shrink-0" />,
+          iconBg: 'bg-[#F59E0B]/10',
           label: 'Offline',
           sub: 'Changes queued locally',
           color: 'text-[#F59E0B]',
@@ -97,7 +83,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         };
       case 'pending':
         return {
-          icon: <RefreshCw className="w-4 h-4 text-[#F59E0B] shrink-0" />,
+          icon: <RefreshCw className="w-5 h-5 text-[#F59E0B] shrink-0" />,
+          iconBg: 'bg-[#F59E0B]/10',
           label: `Pending (${pendingQueue.length})`,
           sub: 'Tap to retry sync',
           color: 'text-[#F59E0B]',
@@ -105,7 +92,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         };
       case 'failed':
         return {
-          icon: <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0" />,
+          icon: <AlertCircle className="w-5 h-5 text-[#DC2626] shrink-0" />,
+          iconBg: 'bg-[#DC2626]/10',
           label: 'Sync Failed',
           sub: 'Tap to retry',
           color: 'text-[#DC2626]',
@@ -113,7 +101,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         };
       default:
         return {
-          icon: <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />,
+          icon: <CheckCircle2 className="w-5 h-5 text-[#16A34A] shrink-0" />,
+          iconBg: 'bg-[#16A34A]/10',
           label: hasDataLoaded ? 'Synced' : 'Ready',
           sub: spreadsheetTitle || 'Tap to refresh from Google Sheets',
           color: 'text-[#16A34A]',
@@ -184,108 +173,38 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-60 print:pl-0 flex flex-col min-w-0">
         {/* Compact Sticky Header */}
-        <header className="sticky top-0 z-20 pt-safe bg-[#F7F8FA]/90 dark:bg-[#101216]/90 backdrop-blur-md border-b border-[#E7EAF0] dark:border-[#30343D] no-print">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
+        <header className="sticky top-0 z-20 pt-[calc(env(safe-area-inset-top,0px)+10px)] lg:pt-0 bg-[#F7F8FA]/95 dark:bg-[#101216]/95 backdrop-blur-md border-b border-[#E7EAF0] dark:border-[#30343D] no-print">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-15 sm:h-16 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="lg:hidden shrink-0">
-                <BrandLogo size={28} />
+                <BrandLogo size={36} />
               </div>
               <div className="min-w-0 flex items-center">
-                <BrandName size="md" />
+                <BrandName size="lg" className="[&>span]:text-xl sm:[&>span]:text-[22px]" />
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onOpenSearch}
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[#747B8A] hover:bg-white dark:hover:bg-[#1A1D24] transition"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[46px] sm:min-w-[46px] flex items-center justify-center rounded-full text-[#747B8A] hover:bg-white dark:hover:bg-[#1A1D24] transition"
                 aria-label="Global search"
               >
-                <Search className="w-4 h-4" />
+                <Search className="w-[22px] h-[22px]" />
               </button>
 
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    setNotifOpen((o) => !o);
-                  }}
-                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[#747B8A] hover:bg-white dark:hover:bg-[#1A1D24] transition relative"
-                  aria-label="EMI reminders"
-                >
-                  <Bell className="w-4 h-4" />
-                  {emiAlerts.length > 0 && (
-                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#DC2626]" />
-                  )}
-                </button>
-
-                {notifOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-30"
-                      onClick={() => setNotifOpen(false)}
-                      aria-hidden="true"
-                    />
-                    <div className="fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+3.5rem)] sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-80 rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] shadow-xl p-4 z-40">
-                      <div className="flex items-center justify-between mb-2">
-                        <p className="text-xs font-semibold">EMI Reminders</p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNotifOpen(false);
-                            onNavigate('emi');
-                          }}
-                          className="text-[11px] font-semibold text-[#1677FF]"
-                        >
-                          Open Tracker
-                        </button>
-                      </div>
-                      {emiAlerts.length === 0 ? (
-                        <p className="text-xs text-[#747B8A] py-3">
-                          No EMIs due today or overdue.
-                        </p>
-                      ) : (
-                        <div className="space-y-2 max-h-60 overflow-y-auto">
-                          {emiAlerts.map((a, idx) => (
-                            <div key={`${a.id || 'alert'}-${idx}`} className="text-xs py-1.5 border-b border-[#E7EAF0] dark:border-[#30343D] last:border-0">
-                              <p className="font-semibold">{a.personName} · #{a.installmentNumber}</p>
-                              <p className="text-[#747B8A]">
-                                {a.status} · {formatCurrency(a.remainingAmount, a.currency)} ({a.dueDate})
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('settings')}
-                className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#747B8A] hover:bg-white dark:hover:bg-[#1A1D24] transition"
-                aria-label="Settings"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
-
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNotifOpen(false);
-                    setHeaderMenuOpen((o) => !o);
-                  }}
-                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[#171A22] dark:text-[#F8FAFC] hover:bg-white dark:hover:bg-[#1A1D24] transition relative"
+                  onClick={() => setHeaderMenuOpen((o) => !o)}
+                  className="min-h-[44px] min-w-[44px] sm:min-h-[46px] sm:min-w-[46px] flex items-center justify-center rounded-full text-[#171A22] dark:text-[#F8FAFC] hover:bg-white dark:hover:bg-[#1A1D24] transition relative"
                   aria-label="Quick actions and sync status"
                 >
-                  <MoreVertical className="w-4 h-4" />
+                  <MoreVertical className="w-[22px] h-[22px]" />
                   {(syncState === 'failed' || syncState === 'pending' || syncState === 'offline') && (
                     <span
-                      className={`absolute top-2 right-2 h-2 w-2 rounded-full ${
+                      className={`absolute top-2.5 right-2.5 h-2 w-2 rounded-full ${
                         syncState === 'failed' ? 'bg-[#DC2626]' : 'bg-[#F59E0B]'
                       }`}
                     />
@@ -299,20 +218,29 @@ export const AppShell: React.FC<AppShellProps> = ({
                       onClick={() => setHeaderMenuOpen(false)}
                       aria-hidden="true"
                     />
-                    <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] shadow-xl py-1.5 z-40">
+                    <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] shadow-2xl p-2 space-y-1 z-40">
                       <button
                         type="button"
                         onClick={() => {
                           setHeaderMenuOpen(false);
                           onOpenAdd();
                         }}
-                        className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-xs font-semibold text-[#171A22] dark:text-[#F8FAFC] hover:bg-[#F7F8FA] dark:hover:bg-[#101216] transition"
+                        className="w-full px-3.5 py-3.5 rounded-xl flex items-center gap-3.5 text-left hover:bg-[#F7F8FA] dark:hover:bg-[#101216] transition"
                       >
-                        <Plus className="w-4 h-4 text-[#1677FF] shrink-0" />
-                        <span>Add New Transaction</span>
+                        <div className="h-10 w-10 rounded-xl bg-[#1677FF]/10 flex items-center justify-center shrink-0">
+                          <Plus className="w-5 h-5 text-[#1677FF]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC]">
+                            Add New Transaction
+                          </p>
+                          <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF]">
+                            Record lending, repayment, or EMI
+                          </p>
+                        </div>
                       </button>
 
-                      <div className="my-1 border-t border-[#E7EAF0] dark:border-[#30343D]" />
+                      <div className="border-t border-[#E7EAF0] dark:border-[#30343D]" />
 
                       {(() => {
                         const meta = syncMeta();
@@ -323,14 +251,16 @@ export const AppShell: React.FC<AppShellProps> = ({
                               setHeaderMenuOpen(false);
                               meta.onClick();
                             }}
-                            className="w-full px-3.5 py-2.5 flex items-start gap-2.5 text-left hover:bg-[#F7F8FA] dark:hover:bg-[#101216] transition"
+                            className="w-full px-3.5 py-3.5 rounded-xl flex items-center gap-3.5 text-left hover:bg-[#F7F8FA] dark:hover:bg-[#101216] transition"
                           >
-                            <span className="mt-0.5">{meta.icon}</span>
+                            <div className={`h-10 w-10 rounded-xl ${meta.iconBg} flex items-center justify-center shrink-0`}>
+                              {meta.icon}
+                            </div>
                             <div className="min-w-0">
-                              <p className={`text-xs font-semibold ${meta.color}`}>
+                              <p className={`text-sm font-semibold ${meta.color}`}>
                                 Sync Status: {meta.label}
                               </p>
-                              <p className="text-[11px] text-[#747B8A] dark:text-[#9CA3AF] truncate">
+                              <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF] truncate">
                                 {meta.sub}
                               </p>
                             </div>
@@ -346,13 +276,13 @@ export const AppShell: React.FC<AppShellProps> = ({
         </header>
 
         {/* Main Scrollable Viewport */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 pb-28 lg:pb-10 print:max-w-none print:p-0">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-10 print:max-w-none print:p-0">
           {children}
         </main>
       </div>
 
       {/* Floating Pill Mobile Bottom Navigation Bar (5 Tabs) */}
-      <nav className="lg:hidden fixed bottom-3 inset-x-4 z-30 mb-safe no-print">
+      <nav className="lg:hidden fixed bottom-[max(8px,calc(env(safe-area-inset-bottom,0px)-12px))] inset-x-4 z-30 no-print">
         <div className="rounded-full bg-white/95 dark:bg-[#1A1D24]/95 backdrop-blur-md border border-[#E7EAF0] dark:border-[#30343D] shadow-lg px-2 py-1.5">
           <div className="grid grid-cols-5 items-center gap-1">
             {(
@@ -405,7 +335,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         title="More"
         subtitle="Investments, Debts, Reports & Settings"
       >
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 pb-4">
           {(
             [
               { id: 'investments', label: 'Investments', icon: ChartNoAxesCombined },

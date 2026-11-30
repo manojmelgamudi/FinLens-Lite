@@ -9,16 +9,31 @@
     <meta property="og:description" content="FinLens — Finance, Clearly. Apple-inspired personal finance, lending, EMI, investment, and debt manager backed by Google Sheets and Google Apps Script." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#1677FF" />
+    <meta name="theme-color" content="#F7F8FA" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="FinLens" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/finlens-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('pf_theme_mode_v1') || 'light';
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var useDark = mode === 'dark' || (mode === 'system' && prefersDark);
+          var root = document.documentElement;
+          root.classList.toggle('dark', useDark);
+          root.style.colorScheme = useDark ? 'dark' : 'light';
+          root.style.backgroundColor = useDark ? '#101216' : '#F7F8FA';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', useDark ? '#101216' : '#F7F8FA');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#F7F8FA] text-[#171A22] dark:bg-[#101216] dark:text-[#F8FAFC] antialiased selection:bg-[#1677FF]/20 selection:text-[#1677FF]">
     <div id="root"></div>

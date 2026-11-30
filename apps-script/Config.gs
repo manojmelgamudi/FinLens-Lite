@@ -41,12 +41,13 @@ var SCHEMAS = {
   'Transactions': [
     'Transaction ID', 'Date', 'Person ID', 'Person Name', 'Transaction Type',
     'Transaction Mode', 'Description', 'Amount', 'Currency', 'INR Equivalent',
-    'Category', 'Payment Method', 'Reference / Notes', 'EMI Plan ID',
+    'Category', 'Payment Method', 'Reference Number', 'Reference / Notes', 'EMI Plan ID',
     'EMI Installment ID', 'Reduces Principal', 'Status', 'Reversed Transaction ID',
     'Custom Fields JSON', 'Created At', 'Updated At'
   ],
   'EMI Plans': [
     'EMI Plan ID', 'Person ID', 'Person Name', 'Plan Name', 'Plan Type',
+    'Calculation Method', 'Plan Category', 'Source Transaction ID',
     'Total Principal', 'Installment Amount', 'Currency', 'Frequency',
     'Custom Interval Days', 'Start Date', 'First Due Date', 'Due Day',
     'Number of Installments', 'End Date', 'Interest', 'Processing Fee',
@@ -55,7 +56,7 @@ var SCHEMAS = {
   'EMI Schedule': [
     'Installment ID', 'EMI Plan ID', 'Person ID', 'Person Name', 'Installment Number',
     'Due Date', 'Scheduled Amount', 'Paid Amount', 'Remaining Amount', 'Currency',
-    'Status', 'Linked Transaction IDs', 'Paid Date', 'Notes',
+    'Status', 'Linked Transaction IDs', 'Paid Date', 'Payment Method', 'Reference Number', 'Notes',
     'Custom Fields JSON', 'Created At', 'Updated At'
   ],
   'Investments': [

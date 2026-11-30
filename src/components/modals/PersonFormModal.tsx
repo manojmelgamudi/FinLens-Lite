@@ -83,7 +83,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
   };
 
   const inputClass =
-    'w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40';
+    'w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40';
 
   return (
     <BottomSheet
@@ -111,14 +111,14 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
         </div>
       }
     >
-      <form id="person-form" onSubmit={handleSubmit} className="space-y-4">
+      <form id="person-form" onSubmit={handleSubmit} className="space-y-4 min-w-0 max-w-full">
         {error && (
           <p className="text-xs font-medium text-[#DC2626] bg-[#DC2626]/5 rounded-xl px-3 py-2">
             {error}
           </p>
         )}
 
-        <div>
+        <div className="min-w-0">
           <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
             Full Name <span className="text-[#DC2626]">*</span>
           </label>
@@ -133,7 +133,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
               Relationship
             </label>
@@ -149,7 +149,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
               ))}
             </select>
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
               Default Currency
             </label>
@@ -176,9 +176,9 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
         </button>
 
         {showAdvanced && (
-          <div className="space-y-3 pt-1">
+          <div className="space-y-3 pt-1 min-w-0">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
                   Phone Number
                 </label>
@@ -190,7 +190,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
                   className={inputClass}
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
                   Email
                 </label>
@@ -204,7 +204,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
               </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
                 Status
               </label>
@@ -219,7 +219,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
                 Notes
               </label>
@@ -228,7 +228,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Optional notes..."
-                className="w-full rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2.5 text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40"
+                className="w-full min-w-0 max-w-full rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2.5 text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40"
               />
             </div>
           </div>

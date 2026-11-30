@@ -46,6 +46,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 export const DEFAULT_LISTS: ListsConfig = {
   transactionTypes: [
+    'Expense',
     'Lending',
     'Repayment',
     'Interest Earned',
@@ -54,6 +55,8 @@ export const DEFAULT_LISTS: ListsConfig = {
     'Other Adjustment',
   ],
   categories: [
+    'EMI Payment',
+    'EMI Purchase',
     'Personal Loan',
     'Family Support',
     'Emergency',
@@ -64,7 +67,7 @@ export const DEFAULT_LISTS: ListsConfig = {
     'Other',
   ],
   paymentMethods: ['UPI', 'Bank Transfer', 'IMPS / NEFT', 'Cash', 'Card', 'Zelle / Wire', 'Other'],
-  emiFrequencies: ['Monthly', 'Weekly', 'Biweekly', 'Quarterly', 'Custom'],
+  emiFrequencies: ['Monthly'],
   currencies: ['INR', 'USD', 'EUR', 'GBP', 'AED'],
   relationshipTypes: ['Friend', 'Family', 'Colleague', 'Business Partner', 'Relative', 'Other'],
   investmentCategories: [
@@ -77,7 +80,7 @@ export const DEFAULT_LISTS: ListsConfig = {
     'Real Estate',
     'Other',
   ],
-  paymentStatuses: ['Pending', 'Paid', 'Partially Paid', 'Overdue', 'Skipped', 'Rescheduled'],
+  paymentStatuses: ['Upcoming', 'Pending', 'Partial', 'Paid', 'Overdue'],
 };
 
 /**

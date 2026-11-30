@@ -41,7 +41,6 @@ interface SettingsPageProps {
 export const SettingsPage: React.FC<SettingsPageProps> = ({ onAddPerson }) => {
   const {
     dataset,
-    authStatus,
     spreadsheetTitle,
     syncState,
     syncError,
@@ -624,15 +623,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onAddPerson }) => {
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#F7F8FA] dark:bg-[#101216] p-3.5 text-xs text-[#747B8A] space-y-1">
-              <p className="font-semibold text-[#171A22] dark:text-[#F8FAFC]">Owner Recovery Procedure</p>
-              <p>
-                PIN reset is restricted to the spreadsheet owner. Run{' '}
-                <span className="font-mono">ownerResetPin()</span> inside your Google Apps Script Editor or configure{' '}
-                <span className="font-mono">FINANCE_RECOVERY_KEY</span> in server Secrets.
-              </p>
-            </div>
-
             <button
               type="button"
               onClick={lockApp}
@@ -722,21 +712,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onAddPerson }) => {
                 Verify Worksheet Schemas
               </button>
             </div>
-          </div>
-
-          <div className="rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-5 space-y-2 text-xs text-[#747B8A]">
-            <p className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC]">
-              Google Apps Script Web App Backend
-            </p>
-            <p>
-              Connection status:{' '}
-              <strong className="text-[#171A22] dark:text-[#F8FAFC]">
-                {authStatus?.backendConfigured ? 'Connected (Owner Apps Script Web App)' : 'Configuration required'}
-              </strong>
-            </p>
-            <p>
-              Spreadsheet reads and writes execute server-side under the spreadsheet owner&apos;s Apps Script authorization. Website visitors only authenticate with your application PIN.
-            </p>
           </div>
         </div>
       )}

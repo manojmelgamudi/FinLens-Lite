@@ -80,13 +80,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         dataset.transactions
       );
       if (
-        `${t.id} ${t.personName} ${t.description} ${txTitle} ${t.amount} ${t.date} ${t.category} ${t.referenceNumber} ${t.notes}`
+        `${t.id} ${t.personName} ${t.description} ${txTitle} ${t.amount} ${t.date} ${t.category} ${t.paymentMethod} ${t.referenceNumber} ${t.notes}`
           .toLowerCase()
           .includes(debounced)
       ) {
         hits.push({
           id: `t-${t.id}`,
-          kind: 'Transaction',
+          kind: t.emiInstallmentId ? 'EMI Payment' : t.transactionType === 'Expense' ? 'Expense' : 'Transaction',
           title: t.personName || txTitle,
           subtitle: txTitle,
           meta: t.date || 'Opening Balance',
@@ -98,12 +98,12 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
     for (const e of dataset.emiPlans) {
       const planTitle = getEMIPlanDisplayName(e, dataset.transactions, dataset.emiSchedule);
-      if (`${e.id} ${e.planName} ${planTitle} ${e.personName} ${e.totalPrincipal}`.toLowerCase().includes(debounced)) {
+      if (`${e.id} ${e.planName} ${planTitle} ${e.personName} ${e.totalPrincipal} ${e.notes}`.toLowerCase().includes(debounced)) {
         hits.push({
           id: `e-${e.id}`,
-          kind: 'EMI Plan',
+          kind: 'Custom EMI',
           title: planTitle,
-          subtitle: `${e.personName} · ${e.frequency}`,
+          subtitle: `${e.personName || 'Personal Expense'} · ${e.numberOfInstallments} months`,
           amountLabel: formatCurrency(e.totalPrincipal, e.currency),
           target: { page: 'emi', highlightPlanId: e.id },
         });
@@ -111,12 +111,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     }
 
     for (const i of dataset.emiSchedule) {
-      if (`${i.id} ${i.personName} ${i.dueDate} ${i.scheduledAmount}`.toLowerCase().includes(debounced)) {
+      if (`${i.id} ${i.personName} ${i.dueDate} ${i.scheduledAmount} ${i.referenceNumber || ''} ${i.notes}`.toLowerCase().includes(debounced)) {
+        const displayStatus = i.status === 'Partially Paid' ? 'Partial' : i.status;
         hits.push({
           id: `i-${i.id}`,
           kind: 'Installment',
-          title: i.personName,
-          subtitle: `Installment #${i.installmentNumber} · ${i.status}`,
+          title: i.personName || 'Custom EMI',
+          subtitle: `Installment #${i.installmentNumber} · ${displayStatus}`,
           meta: `Due ${i.dueDate}`,
           amountLabel: formatCurrency(i.scheduledAmount, i.currency),
           target: { page: 'emi', highlightPlanId: i.emiPlanId },
@@ -187,7 +188,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search people, Amount, Transactions"
-            className="w-full bg-transparent text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none"
+            className="w-full bg-transparent text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none"
           />
           <button
             type="button"

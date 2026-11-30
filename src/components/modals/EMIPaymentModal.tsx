@@ -26,9 +26,10 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
 }) => {
   const { dataset, performSyncAction } = useFinance();
 
-  const [amountReceived, setAmountReceived] = useState('');
+  const [amountPaid, setAmountPaid] = useState('');
   const [paymentDate, setPaymentDate] = useState(getTodayISO());
   const [paymentMethod, setPaymentMethod] = useState(dataset.lists.paymentMethods[0] || 'UPI');
+  const [referenceNumber, setReferenceNumber] = useState('');
   const [notes, setNotes] = useState('');
   const [isAdvanceMode, setIsAdvanceMode] = useState(false);
   const [strategy, setStrategy] = useState<AdvanceAllocationStrategy>('current_first');
@@ -62,9 +63,10 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
   useEffect(() => {
     if (!open || !installment) return;
     setError(null);
-    setAmountReceived(String(installment.remainingAmount));
+    setAmountPaid(String(installment.remainingAmount));
     setPaymentDate(getTodayISO());
     setPaymentMethod(dataset.lists.paymentMethods[0] || 'UPI');
+    setReferenceNumber('');
     setNotes('');
     setIsAdvanceMode(false);
     setStrategy('current_first');
@@ -73,7 +75,7 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
 
   if (!installment) return null;
 
-  const amtNum = Number(amountReceived) || 0;
+  const amtNum = Number(amountPaid) || 0;
   const exceedsSingleInstallment = amtNum > installment.remainingAmount + 0.01;
 
   const allocations = useMemo(() => {
@@ -96,7 +98,7 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving) return; // Prevent double-tap duplicate payments
+    if (saving) return; // Prevent double submission
 
     if (installment.remainingAmount <= 0.01) {
       setError('This installment is already fully paid.');
@@ -107,7 +109,7 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
       return;
     }
     if (exceedsSingleInstallment && !isAdvanceMode) {
-      setError('Amount exceeds this installment remaining balance. Enable Advance Payment allocation to pay multiple installments.');
+      setError('Amount exceeds this installment remaining balance. Enable multi-installment payment to pay ahead.');
       return;
     }
     if (amtNum > totalPlanRemaining + 0.01) {
@@ -129,17 +131,18 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
         planName: resolvedPlanName,
         paymentDate,
         paymentMethod,
+        referenceNumber: referenceNumber.trim(),
         notes: notes.trim(),
         allocations,
       },
-      `Recorded ${formatCurrency(amtNum, installment.currency)} EMI payment for ${installment.personName}`
+      `Recorded ${formatCurrency(amtNum, installment.currency)} EMI payment (${resolvedPlanName})`
     );
     setSaving(false);
     if (ok) onClose();
   };
 
   const inputClass =
-    'w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40';
+    'w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40';
 
   const resolvedSubtitlePlanName = getEMIPlanDisplayName(
     plan,
@@ -147,12 +150,14 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
     dataset.emiSchedule
   );
 
+  const numFmt = dataset.settings.numberFormat;
+
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
-      title="Confirm EMI Payment"
-      subtitle={`${installment.personName} · ${resolvedSubtitlePlanName} · Installment #${installment.installmentNumber}`}
+      title="Record EMI Payment"
+      subtitle={`${resolvedSubtitlePlanName} · Installment #${installment.installmentNumber}`}
       footer={
         <div className="flex items-center justify-end gap-3">
           <button
@@ -174,7 +179,7 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
         </div>
       }
     >
-      <form id="emi-payment-form" onSubmit={handleConfirm} className="space-y-4">
+      <form id="emi-payment-form" onSubmit={handleConfirm} className="space-y-4 min-w-0 max-w-full">
         {error && (
           <p className="text-xs font-medium text-[#DC2626] bg-[#DC2626]/5 rounded-xl px-3 py-2">
             {error}
@@ -182,39 +187,65 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
         )}
 
         <div className="grid grid-cols-3 gap-3 rounded-2xl bg-[#F7F8FA] dark:bg-[#101216] border border-[#E7EAF0] dark:border-[#30343D] p-3.5 text-xs">
-          <div>
+          <div className="min-w-0">
             <p className="text-[#747B8A]">Due Date</p>
             <p className="mt-0.5 font-semibold text-[#171A22] dark:text-[#F8FAFC]">
               {formatDateDisplay(installment.dueDate, dataset.settings.dateFormat)}
             </p>
           </div>
-          <div>
-            <p className="text-[#747B8A]">Scheduled</p>
+          <div className="min-w-0">
+            <p className="text-[#747B8A]">Expected</p>
             <p className="mt-0.5 font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
-              {formatCurrency(installment.scheduledAmount, installment.currency)}
+              {formatCurrency(installment.scheduledAmount, installment.currency, numFmt)}
             </p>
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-[#747B8A]">Remaining Due</p>
             <p className="mt-0.5 font-semibold text-[#1677FF] tabular-nums">
-              {formatCurrency(installment.remainingAmount, installment.currency)}
+              {formatCurrency(installment.remainingAmount, installment.currency, numFmt)}
             </p>
           </div>
         </div>
 
+        {/* Quick Full vs Partial Presets */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setIsAdvanceMode(false);
+              setAmountPaid(String(installment.remainingAmount));
+            }}
+            className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#1677FF]/10 text-[#1677FF] hover:bg-[#1677FF]/15 transition"
+          >
+            Full ({formatCurrency(installment.remainingAmount, installment.currency, numFmt)})
+          </button>
+          {installment.remainingAmount > 2 && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsAdvanceMode(false);
+                setAmountPaid(String(roundCurrency(installment.remainingAmount / 2)));
+              }}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F59E0B]/10 text-[#F59E0B] hover:bg-[#F59E0B]/15 transition"
+            >
+              50% Partial ({formatCurrency(roundCurrency(installment.remainingAmount / 2), installment.currency, numFmt)})
+            </button>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-medium text-[#747B8A] mb-1">
-              Amount Received ({installment.currency}) *
+              Payment Amount ({installment.currency}) *
             </label>
             <input
               type="number"
               step="0.01"
               min="0.01"
               required
-              value={amountReceived}
+              value={amountPaid}
               onChange={(e) => {
-                setAmountReceived(e.target.value);
+                setAmountPaid(e.target.value);
                 if (Number(e.target.value) > installment.remainingAmount + 0.01) {
                   setIsAdvanceMode(true);
                 }
@@ -224,12 +255,12 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
             {amtNum > 0 && amtNum < installment.remainingAmount - 0.01 && (
               <p className="mt-1 text-[11px] text-[#F59E0B] font-medium">
                 Partial payment · Remaining after this:{' '}
-                {formatCurrency(installment.remainingAmount - amtNum, installment.currency)}
+                {formatCurrency(installment.remainingAmount - amtNum, installment.currency, numFmt)}
               </p>
             )}
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-medium text-[#747B8A] mb-1">Payment Date *</label>
             <input
               type="date"
@@ -238,16 +269,11 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
               onChange={(e) => setPaymentDate(e.target.value)}
               className={inputClass}
             />
-            {paymentDate < installment.dueDate && (
-              <p className="mt-1 text-[11px] text-[#1677FF] font-medium">
-                Early payment (future due dates remain unchanged).
-              </p>
-            )}
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-medium text-[#747B8A] mb-1">Payment Method</label>
             <select
               value={paymentMethod}
@@ -261,19 +287,30 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-[#747B8A] mb-1">Notes / Reference</label>
+          <div className="min-w-0">
+            <label className="block text-xs font-medium text-[#747B8A] mb-1">Reference Number</label>
             <input
               type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="UPI ref or memo"
+              value={referenceNumber}
+              onChange={(e) => setReferenceNumber(e.target.value)}
+              placeholder="UTR / Txn ID / Receipt #"
               className={inputClass}
             />
           </div>
         </div>
 
-        {/* Advance Multi-Installment Allocation */}
+        <div className="min-w-0">
+          <label className="block text-xs font-medium text-[#747B8A] mb-1">Notes</label>
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Optional payment note"
+            className={inputClass}
+          />
+        </div>
+
+        {/* Multi-Installment Payment Allocation */}
         {planInstallments.length > 1 && (
           <div className="pt-2 border-t border-[#E7EAF0] dark:border-[#30343D] space-y-2.5">
             <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-[#171A22] dark:text-[#F8FAFC]">
@@ -283,14 +320,14 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
                 onChange={(e) => setIsAdvanceMode(e.target.checked)}
                 className="h-4 w-4 rounded border-[#E7EAF0] text-[#1677FF]"
               />
-              <span>Pay multiple installments in advance</span>
+              <span>Pay multiple installments together</span>
             </label>
 
             {isAdvanceMode && (
               <div className="space-y-3 rounded-xl bg-[#F7F8FA] dark:bg-[#101216] border border-[#E7EAF0] dark:border-[#30343D] p-3">
                 <div>
                   <label className="block text-xs font-medium text-[#747B8A] mb-1">
-                    Allocation Strategy
+                    Allocation Order
                   </label>
                   <select
                     value={strategy}
@@ -298,8 +335,8 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
                     className={inputClass}
                   >
                     <option value="current_first">Current installment first, then upcoming</option>
-                    <option value="oldest_pending">Oldest pending installments first</option>
-                    <option value="custom">Custom allocation</option>
+                    <option value="oldest_pending">Oldest unpaid installments first</option>
+                    <option value="custom">Custom per-installment amounts</option>
                   </select>
                 </div>
 
@@ -309,7 +346,7 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
                       <div key={`${inst.id || 'inst'}-${idx}`} className="flex items-center justify-between gap-2 text-xs">
                         <span className="text-[#747B8A]">
                           #{inst.installmentNumber} ({inst.dueDate}) · Due{' '}
-                          {formatCurrency(inst.remainingAmount, inst.currency)}
+                          {formatCurrency(inst.remainingAmount, inst.currency, numFmt)}
                         </span>
                         <input
                           type="number"
@@ -337,7 +374,7 @@ export const EMIPaymentModal: React.FC<EMIPaymentModalProps> = ({
                             #{inst?.installmentNumber} ({inst?.dueDate})
                           </span>
                           <span className="font-semibold text-[#16A34A]">
-                            {formatCurrency(a.appliedAmount, installment.currency)}
+                            {formatCurrency(a.appliedAmount, installment.currency, numFmt)}
                           </span>
                         </div>
                       );

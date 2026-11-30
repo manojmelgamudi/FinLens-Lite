@@ -15,9 +15,12 @@ import {
 import { useFinance } from '../context/FinanceContext';
 import { Transaction } from '../types/finance';
 import {
+  computeExpenseSummary,
+  convertCurrency,
   formatCurrency,
   formatDateDisplay,
   getTransactionDisplayTitle,
+  isFinancedEMIPurchaseTransaction,
 } from '../utils/calculations';
 import { BottomSheet } from '../components/common/BottomSheet';
 
@@ -32,7 +35,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   onEditTransaction,
   onSelectPerson,
 }) => {
-  const { dataset, performSyncAction } = useFinance();
+  const { dataset, displayCurrency, performSyncAction } = useFinance();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [modeFilter, setModeFilter] = useState('all');
@@ -42,6 +45,19 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const [openMenuTxId, setOpenMenuTxId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const expenseSummary = useMemo(
+    () =>
+      computeExpenseSummary(dataset.transactions, displayCurrency, (amt, from, to) =>
+        convertCurrency(amt, from, to, dataset.settings.exchangeRatesToINR)
+      ),
+    [dataset.transactions, displayCurrency, dataset.settings.exchangeRatesToINR]
+  );
+
+  const hasAnyExpenses = useMemo(
+    () => dataset.transactions.some((t) => t.status === 'Active' && t.transactionType === 'Expense'),
+    [dataset.transactions]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return dataset.transactions
@@ -49,7 +65,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         if (statusFilter !== 'all' && t.status !== statusFilter) return false;
         if (typeFilter !== 'all' && t.transactionType !== typeFilter) return false;
         if (modeFilter !== 'all' && t.transactionMode !== modeFilter) return false;
-        if (personFilter !== 'all' && t.personId !== personFilter) return false;
+        if (personFilter === '__personal__' && t.personId) return false;
+        if (personFilter !== 'all' && personFilter !== '__personal__' && t.personId !== personFilter) return false;
         if (
           q &&
           !`${t.id} ${t.personName} ${t.description} ${t.amount} ${t.notes} ${t.category} ${t.paymentMethod}`
@@ -79,6 +96,15 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
 
   const txVisual = (tx: Transaction) => {
     switch (tx.transactionType) {
+      case 'Expense': {
+        const isFinancedParent = isFinancedEMIPurchaseTransaction(tx);
+        return {
+          icon: <ArrowUpRight className={`w-4 h-4 ${isFinancedParent ? 'text-[#747B8A]' : 'text-[#DC2626]'}`} />,
+          bg: isFinancedParent ? 'bg-[#747B8A]/10' : 'bg-[#DC2626]/10',
+          sign: isFinancedParent ? '' : '−',
+          color: isFinancedParent ? 'text-[#747B8A] dark:text-[#9CA3AF]' : 'text-[#DC2626]',
+        };
+      }
       case 'Lending':
         return {
           icon: <ArrowUpRight className="w-4 h-4 text-[#1677FF]" />,
@@ -141,7 +167,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search person, description, amount..."
-            className="w-full rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+            className="w-full rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-10 pr-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
           />
         </div>
 
@@ -150,9 +176,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             aria-label="Filter by person"
             value={personFilter}
             onChange={(e) => setPersonFilter(e.target.value)}
-            className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
+            className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
           >
-            <option value="all">All People</option>
+            <option value="all">All People &amp; Accounts</option>
+            <option value="__personal__">Personal Expense (Self)</option>
             {dataset.people.map((p, idx) => (
               <option key={`${p.id || 'p'}-${idx}`} value={p.id}>
                 {p.name}
@@ -167,7 +194,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             aria-label="Filter by transaction type"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
+            className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
           >
             <option value="all">All Types</option>
             {dataset.lists.transactionTypes.map((t, idx) => (
@@ -211,6 +238,35 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         </div>
       </div>
 
+      {/* Expense History Summary (no double counting of financed EMI purchase + installments) */}
+      {hasAnyExpenses && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
+            <p className="text-[11px] text-[#747B8A]">Actual Expenses Paid</p>
+            <p className="mt-1 text-lg font-semibold text-[#DC2626] tabular-nums">
+              {formatCurrency(expenseSummary.actualExpenseOutflow, displayCurrency, numFmt)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#747B8A]">
+              One-time + paid EMI installments
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
+            <p className="text-[11px] text-[#747B8A]">EMI Installments Paid</p>
+            <p className="mt-1 text-lg font-semibold text-[#1677FF] tabular-nums">
+              {formatCurrency(expenseSummary.emiInstallmentsPaid, displayCurrency, numFmt)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#747B8A]">Included in actual expenses</p>
+          </div>
+          <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
+            <p className="text-[11px] text-[#747B8A]">Financed EMI Purchases</p>
+            <p className="mt-1 text-lg font-semibold text-[#747B8A] dark:text-[#9CA3AF] tabular-nums">
+              {formatCurrency(expenseSummary.financedPurchasesExcluded, displayCurrency, numFmt)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#747B8A]">Excluded to prevent double-counting</p>
+          </div>
+        </div>
+      )}
+
       {/* Ledger List */}
       <div className="rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-6 shadow-xs">
         {filtered.length === 0 ? (
@@ -222,6 +278,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             {filtered.map((tx, idx) => {
               const vis = txVisual(tx);
               const isEMI = Boolean(tx.emiInstallmentId);
+              const isFinancedParent = isFinancedEMIPurchaseTransaction(tx);
               const rowKey = `${tx.id || 'tx'}-${idx}`;
               const menuOpen = openMenuTxId === rowKey;
               const txTitle = getTransactionDisplayTitle(
@@ -237,8 +294,12 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectPerson(tx.personId)}
-                    className="flex items-center gap-4 min-w-0 flex-1 text-left"
+                    onClick={() => {
+                      if (tx.personId) onSelectPerson(tx.personId);
+                    }}
+                    className={`flex items-center gap-4 min-w-0 flex-1 text-left ${
+                      tx.personId ? 'cursor-pointer' : 'cursor-default'
+                    }`}
                   >
                     <div
                       className={`h-10 w-10 rounded-2xl ${vis.bg} flex items-center justify-center shrink-0`}
@@ -251,9 +312,12 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                       </p>
                       <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF] truncate">
                         {txTitle}
+                        {isFinancedParent ? ' · Financed via Custom EMI' : ''}
                       </p>
                       <p className="text-[11px] font-medium text-[#747B8A]/90 dark:text-[#9CA3AF]/80">
                         {tx.date ? formatDateDisplay(tx.date, dataset.settings.dateFormat) : 'Opening Balance'}
+                        {tx.paymentMethod ? ` · ${tx.paymentMethod}` : ''}
+                        {tx.referenceNumber ? ` · Ref: ${tx.referenceNumber}` : ''}
                         {tx.status !== 'Active' ? ` · ${tx.status}` : ''}
                       </p>
                     </div>

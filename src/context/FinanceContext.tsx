@@ -18,6 +18,7 @@ import {
   PendingSyncOperation,
   SyncState,
 } from '../types/finance';
+import { applyOptimisticFinanceAction } from '../utils/customEmi';
 import { DEFAULT_LISTS, DEFAULT_SETTINGS } from '../utils/workbookSeed';
 
 const EMPTY_DATASET: FinanceDataset = {
@@ -242,14 +243,24 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ...(raw?.settings || {}),
       },
       lists: {
-        transactionTypes: cleanList(raw?.lists?.transactionTypes, DEFAULT_LISTS.transactionTypes),
-        categories: cleanList(raw?.lists?.categories, DEFAULT_LISTS.categories),
+        transactionTypes: cleanList(
+          [...(Array.isArray(raw?.lists?.transactionTypes) ? raw.lists.transactionTypes : []), 'Expense'],
+          DEFAULT_LISTS.transactionTypes
+        ),
+        categories: cleanList(
+          [
+            ...(Array.isArray(raw?.lists?.categories) ? raw.lists.categories : []),
+            'EMI Payment',
+            'EMI Purchase',
+          ],
+          DEFAULT_LISTS.categories
+        ),
         paymentMethods: cleanList(raw?.lists?.paymentMethods, DEFAULT_LISTS.paymentMethods),
-        emiFrequencies: cleanList(raw?.lists?.emiFrequencies, DEFAULT_LISTS.emiFrequencies),
+        emiFrequencies: DEFAULT_LISTS.emiFrequencies,
         currencies: cleanList(raw?.lists?.currencies, DEFAULT_LISTS.currencies),
         relationshipTypes: cleanList(raw?.lists?.relationshipTypes, DEFAULT_LISTS.relationshipTypes),
         investmentCategories: cleanList(raw?.lists?.investmentCategories, DEFAULT_LISTS.investmentCategories),
-        paymentStatuses: cleanList(raw?.lists?.paymentStatuses, DEFAULT_LISTS.paymentStatuses),
+        paymentStatuses: DEFAULT_LISTS.paymentStatuses,
       },
     };
   }, []);
@@ -385,8 +396,17 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const nextQueue = [...pendingQueue, op];
       setPendingQueue(nextQueue);
       savePendingQueue(nextQueue);
+
+      setDataset((prev) => {
+        const optimistic = sanitizeDataset(
+          applyOptimisticFinanceAction(prev, action, payload, operationId)
+        );
+        saveOfflineSnapshot(optimistic);
+        return optimistic;
+      });
+
       setSyncState('pending');
-      pushToast('info', `Offline: "${description}" saved to pending sync queue.`);
+      pushToast('info', `Offline: "${description}" saved locally & queued for sync.`);
       return true;
     }
 

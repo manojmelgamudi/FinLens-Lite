@@ -1,48 +1,72 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BellRing,
   CalendarDays,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Layers,
   List,
-  PieChart,
   Plus,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { EMIInstallment, EMIPlan } from '../types/finance';
 import {
+  computeEMIOverviewMetrics,
   computeInstallmentStatus,
   computeMonthlyEMISummary,
+  convertCurrency,
   formatCurrency,
   formatDateDisplay,
   getEMIPlanDisplayName,
   getTodayISO,
+  roundCurrency,
 } from '../utils/calculations';
+import { EMIDetailView } from '../components/emi/EMIDetailView';
 
 interface EMITrackerPageProps {
   onCreatePlan: () => void;
   onPayInstallment: (inst: EMIInstallment) => void;
-  onViewSchedule: (plan: EMIPlan) => void;
+  selectedPlanId?: string | null;
+  onSelectPlan?: (planId: string | null) => void;
 }
 
-type TrackerView = 'calendar' | 'list' | 'summary';
-type ListFilter = 'all' | 'upcoming' | 'due_today' | 'Pending' | 'Partially Paid' | 'Overdue' | 'Paid';
+type TrackerView = 'overview' | 'calendar' | 'list';
+type ListFilter = 'all' | 'Upcoming' | 'Pending' | 'Partial' | 'Overdue' | 'Paid';
 
 export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
   onCreatePlan,
   onPayInstallment,
-  onViewSchedule,
+  selectedPlanId: controlledPlanId,
+  onSelectPlan,
 }) => {
   const { dataset, displayCurrency } = useFinance();
   const todayISO = getTodayISO();
 
-  const [view, setView] = useState<TrackerView>('calendar');
+  const [internalPlanId, setInternalPlanId] = useState<string | null>(null);
+  const activePlanId = controlledPlanId !== undefined ? controlledPlanId : internalPlanId;
+  const setActivePlanId = (id: string | null) => {
+    setInternalPlanId(id);
+    onSelectPlan?.(id);
+  };
+
+  useEffect(() => {
+    if (controlledPlanId !== undefined) {
+      setInternalPlanId(controlledPlanId);
+    }
+  }, [controlledPlanId]);
+
+  const [view, setView] = useState<TrackerView>('overview');
   const [monthCursor, setMonthCursor] = useState(() => todayISO.slice(0, 7)); // YYYY-MM
   const [selectedDate, setSelectedDate] = useState(todayISO);
   const [listFilter, setListFilter] = useState<ListFilter>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+
+  const selectedPlan = useMemo(
+    () => (activePlanId ? dataset.emiPlans.find((p) => p.id === activePlanId) || null : null),
+    [dataset.emiPlans, activePlanId]
+  );
 
   const allInstallments = useMemo(
     () =>
@@ -50,6 +74,18 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
         .map((i) => ({ ...i, status: computeInstallmentStatus(i, todayISO) }))
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
     [dataset.emiSchedule, todayISO]
+  );
+
+  const overviewMetrics = useMemo(
+    () =>
+      computeEMIOverviewMetrics(
+        dataset.emiPlans,
+        dataset.emiSchedule,
+        displayCurrency,
+        (amt, from, to) => convertCurrency(amt, from, to, dataset.settings.exchangeRatesToINR),
+        todayISO
+      ),
+    [dataset.emiPlans, dataset.emiSchedule, displayCurrency, dataset.settings.exchangeRatesToINR, todayISO]
   );
 
   const monthSummary = useMemo(
@@ -111,21 +147,13 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
     return allInstallments.filter((i) => {
       if (dateFrom && i.dueDate < dateFrom) return false;
       if (dateTo && i.dueDate > dateTo) return false;
-      switch (listFilter) {
-        case 'upcoming':
-          return i.dueDate >= todayISO && i.remainingAmount > 0.01;
-        case 'due_today':
-          return i.dueDate === todayISO && i.remainingAmount > 0.01;
-        case 'Pending':
-        case 'Partially Paid':
-        case 'Overdue':
-        case 'Paid':
-          return i.status === listFilter;
-        default:
-          return true;
+      if (listFilter === 'all') return true;
+      if (listFilter === 'Partial') {
+        return i.status === 'Partial' || i.status === 'Partially Paid';
       }
+      return i.status === listFilter;
     });
-  }, [allInstallments, listFilter, dateFrom, dateTo, todayISO]);
+  }, [allInstallments, listFilter, dateFrom, dateTo]);
 
   const shiftMonth = (delta: number) => {
     const d = new Date(yearNum, monthNum - 1 + delta, 1);
@@ -138,10 +166,13 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
   });
 
   const numFmt = dataset.settings.numberFormat;
+  const dateFmt = dataset.settings.dateFormat;
 
   const statusColorDot: Record<string, string> = {
     Paid: 'bg-[#16A34A]',
-    Pending: 'bg-[#3B82F6]',
+    Pending: 'bg-[#1677FF]',
+    Upcoming: 'bg-[#747B8A]',
+    Partial: 'bg-[#F59E0B]',
     'Partially Paid': 'bg-[#F59E0B]',
     Overdue: 'bg-[#DC2626]',
     Skipped: 'bg-[#747B8A]',
@@ -150,12 +181,24 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
 
   const statusTextColor: Record<string, string> = {
     Paid: 'text-[#16A34A]',
-    Pending: 'text-[#3B82F6]',
+    Pending: 'text-[#1677FF]',
+    Upcoming: 'text-[#747B8A]',
+    Partial: 'text-[#F59E0B]',
     'Partially Paid': 'text-[#F59E0B]',
     Overdue: 'text-[#DC2626]',
     Skipped: 'text-[#747B8A]',
     Rescheduled: 'text-[#747B8A]',
   };
+
+  if (selectedPlan) {
+    return (
+      <EMIDetailView
+        plan={selectedPlan}
+        onBack={() => setActivePlanId(null)}
+        onPayInstallment={onPayInstallment}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -164,20 +207,19 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-2xl font-semibold text-[#171A22] dark:text-[#F8FAFC]">
-              EMI Tracker
+              Custom EMI
             </h2>
             <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF]">
-              {dataset.emiPlans.filter((p) => p.status === 'Active').length} active plans ·{' '}
-              {allInstallments.length} scheduled installments
+              Zero-interest custom monthly installments · {overviewMetrics.activeEmiCount} active plans
             </p>
           </div>
 
           <div className="inline-flex self-start sm:self-auto p-1 rounded-full bg-[#EEF1F6]/90 dark:bg-[#161920] border border-[#E7EAF0] dark:border-[#30343D]">
             {(
               [
+                { id: 'overview', label: 'Overview', icon: <Layers className="w-3.5 h-3.5" /> },
                 { id: 'calendar', label: 'Calendar', icon: <CalendarDays className="w-3.5 h-3.5" /> },
-                { id: 'list', label: 'List', icon: <List className="w-3.5 h-3.5" /> },
-                { id: 'summary', label: 'Summary', icon: <PieChart className="w-3.5 h-3.5" /> },
+                { id: 'list', label: 'Schedule', icon: <List className="w-3.5 h-3.5" /> },
               ] as const
             ).map((t) => (
               <button
@@ -203,17 +245,59 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
           className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-brand-gradient px-4 text-sm font-semibold text-white shadow-xs hover:opacity-95 active:scale-[0.99] transition"
         >
           <Plus className="w-4 h-4" />
-          <span>New EMI Plan</span>
+          <span>New Custom EMI</span>
         </button>
       </div>
 
-      {/* In-app EMI Reminders Banner (only when real overdue/due today exist) */}
+      {/* 6-Metric EMI Overview Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
+          <p className="text-[11px] text-[#747B8A]">Active EMI Count</p>
+          <p className="mt-1 text-lg font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
+            {overviewMetrics.activeEmiCount}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
+          <p className="text-[11px] text-[#747B8A]">Monthly Commitments</p>
+          <p className="mt-1 text-lg font-semibold text-[#1677FF] tabular-nums">
+            {formatCurrency(overviewMetrics.totalMonthlyCommitments, displayCurrency, numFmt)}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
+          <p className="text-[11px] text-[#747B8A]">Original Purchase</p>
+          <p className="mt-1 text-lg font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
+            {formatCurrency(overviewMetrics.originalPurchaseAmount, displayCurrency, numFmt)}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
+          <p className="text-[11px] text-[#747B8A]">Total Paid</p>
+          <p className="mt-1 text-lg font-semibold text-[#16A34A] tabular-nums">
+            {formatCurrency(overviewMetrics.totalPaid, displayCurrency, numFmt)}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
+          <p className="text-[11px] text-[#747B8A]">Remaining Balance</p>
+          <p className="mt-1 text-lg font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
+            {formatCurrency(overviewMetrics.remainingBalance, displayCurrency, numFmt)}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
+          <p className="text-[11px] text-[#747B8A]">Next Due Date</p>
+          <p className="mt-1 text-lg font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
+            {overviewMetrics.nextDueDate
+              ? formatDateDisplay(overviewMetrics.nextDueDate, dateFmt)
+              : 'None'}
+          </p>
+        </div>
+      </div>
+
+      {/* Reminders Banner */}
       {(reminders.overdue.length > 0 || reminders.dueToday.length > 0 || reminders.upcomingSoon.length > 0) && (
         <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <BellRing className="w-4 h-4 text-[#1677FF] shrink-0" />
             <span className="font-medium text-[#171A22] dark:text-[#F8FAFC]">
-              In-app EMI reminders:
+              Reminders:
             </span>
             {reminders.overdue.length > 0 && (
               <span className="font-semibold text-[#DC2626]">
@@ -226,7 +310,7 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
               </span>
             )}
             {reminders.upcomingSoon.length > 0 && (
-              <span className="font-semibold text-[#3B82F6]">
+              <span className="font-semibold text-[#1677FF]">
                 {reminders.upcomingSoon.length} due in next 7 days
               </span>
             )}
@@ -235,12 +319,202 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
             type="button"
             onClick={() => {
               setView('list');
-              setListFilter(reminders.overdue.length > 0 ? 'Overdue' : 'upcoming');
+              setListFilter(reminders.overdue.length > 0 ? 'Overdue' : 'Pending');
             }}
             className="text-xs font-semibold text-[#1677FF] hover:underline"
           >
             Review due installments
           </button>
+        </div>
+      )}
+
+      {/* Overview / Plans List View */}
+      {view === 'overview' && (
+        <div className="space-y-4">
+          {/* Custom EMI Plans List */}
+          <div className="rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-5 sm:p-6 shadow-xs">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-semibold text-[#171A22] dark:text-[#F8FAFC]">
+                Custom EMI Plans
+              </h3>
+              <span className="text-xs text-[#747B8A]">
+                Tap any plan to view schedule & payment history
+              </span>
+            </div>
+
+            {dataset.emiPlans.length === 0 ? (
+              <div className="py-10 text-center space-y-2">
+                <p className="text-sm font-medium text-[#171A22] dark:text-[#F8FAFC]">
+                  No Custom EMI plans yet
+                </p>
+                <p className="text-xs text-[#747B8A]">
+                  Create a Custom EMI plan or enable EMI while adding an Expense transaction.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E7EAF0]/80 dark:divide-[#30343D]/80">
+                {dataset.emiPlans.map((plan: EMIPlan, idx) => {
+                  const insts = allInstallments.filter((i) => i.emiPlanId === plan.id);
+                  const paidAmt = roundCurrency(insts.reduce((acc, i) => acc + i.paidAmount, 0));
+                  const remAmt = roundCurrency(insts.reduce((acc, i) => acc + i.remainingAmount, 0));
+                  const totalTarget = roundCurrency(
+                    insts.reduce((acc, i) => acc + i.scheduledAmount, 0)
+                  ) || plan.totalPrincipal;
+                  const pct = totalTarget > 0 ? Math.min(100, Math.round((paidAmt / totalTarget) * 100)) : 0;
+                  const paidCount = insts.filter((i) => i.status === 'Paid').length;
+                  const overdueCount = insts.filter((i) => i.status === 'Overdue').length;
+                  const nextInst = insts.find((i) => i.remainingAmount > 0.01 && i.status !== 'Skipped');
+                  const planName = getEMIPlanDisplayName(plan, dataset.transactions, dataset.emiSchedule);
+
+                  return (
+                    <div
+                      key={`${plan.id || 'plan'}-${idx}`}
+                      className="py-4 first:pt-1 last:pb-1 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-4">
+                        <button
+                          type="button"
+                          onClick={() => setActivePlanId(plan.id)}
+                          className="flex items-center gap-3.5 min-w-0 flex-1 text-left"
+                        >
+                          <div
+                            className={`h-10 w-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                              overdueCount > 0 ? 'bg-[#DC2626]/10' : 'bg-[#1677FF]/10'
+                            }`}
+                          >
+                            <CalendarDays
+                              className={`w-4 h-4 ${
+                                overdueCount > 0 ? 'text-[#DC2626]' : 'text-[#1677FF]'
+                              }`}
+                            />
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] truncate">
+                              {planName}
+                            </p>
+                            <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF] truncate">
+                              {plan.personName || 'Personal Expense'} ·{' '}
+                              {formatCurrency(plan.installmentAmount, plan.currency, numFmt)}/mo ·{' '}
+                              {paidCount}/{insts.length} paid
+                            </p>
+                            <p
+                              className={`text-[11px] font-medium ${
+                                overdueCount > 0
+                                  ? 'text-[#DC2626]'
+                                  : plan.status === 'Completed'
+                                  ? 'text-[#16A34A]'
+                                  : 'text-[#747B8A]'
+                              }`}
+                            >
+                              {nextInst
+                                ? `Next due ${formatDateDisplay(nextInst.dueDate, dateFmt)}`
+                                : plan.status}
+                              {overdueCount > 0 ? ` · ${overdueCount} overdue` : ''}
+                            </p>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <div className="text-right">
+                            <p className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
+                              {formatCurrency(remAmt, plan.currency, numFmt)}
+                            </p>
+                            <p className="text-[11px] text-[#747B8A] tabular-nums">
+                              of {formatCurrency(plan.totalPrincipal, plan.currency, numFmt)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActivePlanId(plan.id)}
+                            className="px-3.5 py-1.5 rounded-xl bg-[#1677FF]/10 text-[#1677FF] text-xs font-semibold hover:bg-[#1677FF]/15 transition"
+                          >
+                            Details
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="h-1.5 w-full rounded-full bg-[#F7F8FA] dark:bg-[#101216] overflow-hidden">
+                        <div
+                          className="h-full bg-brand-gradient rounded-full transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Monthly Breakdown Card */}
+          <div className="rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-5 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold text-[#171A22] dark:text-[#F8FAFC]">
+                  Monthly Progress ({monthLabel})
+                </h3>
+                <p className="text-xs text-[#747B8A]">
+                  Calculated in {displayCurrency}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => shiftMonth(-1)}
+                  className="p-1.5 rounded-lg border border-[#E7EAF0] dark:border-[#30343D]"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => shiftMonth(1)}
+                  className="p-1.5 rounded-lg border border-[#E7EAF0] dark:border-[#30343D]"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="h-2.5 rounded-full bg-[#F7F8FA] dark:bg-[#101216] overflow-hidden">
+              <div
+                className="h-full bg-brand-gradient rounded-full transition-all"
+                style={{ width: `${Math.min(100, monthSummary.collectionPercentage)}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+              <div>
+                <p className="text-[#747B8A]">Due This Month</p>
+                <p className="mt-0.5 text-sm font-semibold tabular-nums">
+                  {formatCurrency(monthSummary.expected, displayCurrency, numFmt)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#747B8A]">Paid</p>
+                <p className="mt-0.5 text-sm font-semibold text-[#16A34A] tabular-nums">
+                  {formatCurrency(monthSummary.collected, displayCurrency, numFmt)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#747B8A]">Partial</p>
+                <p className="mt-0.5 text-sm font-semibold text-[#F59E0B] tabular-nums">
+                  {formatCurrency(monthSummary.partiallyCollected, displayCurrency, numFmt)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#747B8A]">Pending / Upcoming</p>
+                <p className="mt-0.5 text-sm font-semibold text-[#1677FF] tabular-nums">
+                  {formatCurrency(monthSummary.pending, displayCurrency, numFmt)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#747B8A]">Overdue</p>
+                <p className="mt-0.5 text-sm font-semibold text-[#DC2626] tabular-nums">
+                  {formatCurrency(monthSummary.overdue, displayCurrency, numFmt)}
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -302,11 +576,11 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
                     <span className="text-xs font-semibold tabular-nums">{dayNum}</span>
                     {dayInsts.length > 0 && (
                       <div className="flex items-center gap-0.5">
-                        {dayInsts.slice(0, 4).map((inst, idx) => (
+                        {dayInsts.slice(0, 4).map((inst, dotIdx) => (
                           <span
-                            key={`${inst.id || 'inst'}-${idx}`}
+                            key={`${inst.id || 'inst'}-${dotIdx}`}
                             className={`h-1.5 w-1.5 rounded-full ${
-                              statusColorDot[inst.status] || 'bg-[#3B82F6]'
+                              statusColorDot[inst.status] || 'bg-[#1677FF]'
                             }`}
                           />
                         ))}
@@ -323,16 +597,16 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
                 <span className="h-2 w-2 rounded-full bg-[#16A34A]" /> Paid
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#3B82F6]" /> Pending
+                <span className="h-2 w-2 rounded-full bg-[#1677FF]" /> Pending
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> Partially Paid
+                <span className="h-2 w-2 rounded-full bg-[#747B8A]" /> Upcoming
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> Partial
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-[#DC2626]" /> Overdue
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#747B8A]" /> Skipped
               </span>
             </div>
           </div>
@@ -341,7 +615,7 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
           <div className="lg:col-span-5 rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-6 shadow-xs space-y-4">
             <div>
               <h3 className="text-base font-semibold text-[#171A22] dark:text-[#F8FAFC]">
-                Due on {formatDateDisplay(selectedDate, dataset.settings.dateFormat)}
+                Due on {formatDateDisplay(selectedDate, dateFmt)}
               </h3>
               <p className="text-xs text-[#747B8A]">
                 {selectedDateInstallments.length} installment(s)
@@ -357,23 +631,30 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
                 {selectedDateInstallments.map((inst, idx) => {
                   const plan = dataset.emiPlans.find((p) => p.id === inst.emiPlanId);
                   return (
-                    <div key={`${inst.id || 'inst'}-${idx}`} className="py-4 first:pt-1 last:pb-1 flex items-center justify-between gap-6">
-                      <div className="flex items-center gap-4 min-w-0">
+                    <div
+                      key={`${inst.id || 'inst'}-${idx}`}
+                      className="py-4 first:pt-1 last:pb-1 flex items-center justify-between gap-4"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => plan && setActivePlanId(plan.id)}
+                        className="flex items-center gap-3.5 min-w-0 text-left flex-1"
+                      >
                         <div className="h-10 w-10 rounded-2xl bg-[#1677FF]/10 flex items-center justify-center shrink-0">
                           <CalendarDays className="w-4 h-4 text-[#1677FF]" />
                         </div>
                         <div className="min-w-0 space-y-1">
                           <p className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] truncate">
-                            {inst.personName}
+                            {getEMIPlanDisplayName(plan, dataset.transactions, dataset.emiSchedule)}
                           </p>
                           <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF] truncate">
-                            {getEMIPlanDisplayName(plan, dataset.transactions, dataset.emiSchedule)} · Installment #{inst.installmentNumber}
+                            Installment #{inst.installmentNumber} · {inst.personName || 'Personal Expense'}
                           </p>
                           <p className={`text-[11px] font-medium ${statusTextColor[inst.status] || 'text-[#747B8A]'}`}>
-                            {inst.status}
+                            {inst.status === 'Partially Paid' ? 'Partial' : inst.status}
                           </p>
                         </div>
-                      </div>
+                      </button>
                       <div className="flex items-center gap-3 shrink-0 pl-2">
                         <span className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
                           {formatCurrency(inst.remainingAmount || inst.scheduledAmount, inst.currency, numFmt)}
@@ -398,7 +679,7 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
         </div>
       )}
 
-      {/* List View */}
+      {/* Schedule List View */}
       {view === 'list' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -406,10 +687,9 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
               {(
                 [
                   { id: 'all', label: 'All' },
-                  { id: 'upcoming', label: 'Upcoming' },
-                  { id: 'due_today', label: 'Due Today' },
+                  { id: 'Upcoming', label: 'Upcoming' },
                   { id: 'Pending', label: 'Pending' },
-                  { id: 'Partially Paid', label: 'Partially Paid' },
+                  { id: 'Partial', label: 'Partial' },
                   { id: 'Overdue', label: 'Overdue' },
                   { id: 'Paid', label: 'Paid' },
                 ] as { id: ListFilter; label: string }[]
@@ -429,19 +709,19 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center gap-2 text-xs">
+            <div className="grid grid-cols-1 sm:flex items-center gap-2 text-xs min-w-0">
               <input
                 type="date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+                className="min-w-0 flex-1 rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
               />
-              <span className="text-[#747B8A]">to</span>
+              <span className="text-[#747B8A] text-center shrink-0">to</span>
               <input
                 type="date"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+                className="min-w-0 flex-1 rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
               />
             </div>
           </div>
@@ -455,19 +735,25 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
               <div className="divide-y divide-[#E7EAF0]/80 dark:divide-[#30343D]/80">
                 {listFiltered.map((inst, idx) => {
                   const plan = dataset.emiPlans.find((p) => p.id === inst.emiPlanId);
+                  const displayStatus =
+                    inst.status === 'Partially Paid' ? 'Partial' : inst.status;
                   return (
                     <div
                       key={`${inst.id || 'inst'}-${idx}`}
-                      className="py-4 first:pt-1 last:pb-1 flex items-center justify-between gap-6"
+                      className="py-4 first:pt-1 last:pb-1 flex items-center justify-between gap-4"
                     >
-                      <div className="flex items-center gap-4 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => plan && setActivePlanId(plan.id)}
+                        className="flex items-center gap-3.5 min-w-0 text-left flex-1"
+                      >
                         <div
                           className={`h-10 w-10 rounded-2xl flex items-center justify-center shrink-0 ${
                             inst.status === 'Overdue'
                               ? 'bg-[#DC2626]/10'
                               : inst.status === 'Paid'
                               ? 'bg-[#16A34A]/10'
-                              : inst.status === 'Partially Paid'
+                              : displayStatus === 'Partial'
                               ? 'bg-[#F59E0B]/12'
                               : 'bg-[#1677FF]/10'
                           }`}
@@ -478,27 +764,22 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
                         </div>
                         <div className="min-w-0 space-y-1">
                           <p className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] truncate">
-                            {inst.personName}
+                            {getEMIPlanDisplayName(plan, dataset.transactions, dataset.emiSchedule)} · #{inst.installmentNumber}
                           </p>
                           <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF] truncate">
-                            {getEMIPlanDisplayName(plan, dataset.transactions, dataset.emiSchedule)} · Installment #{inst.installmentNumber}
+                            {inst.personName || 'Personal Expense'} · Due{' '}
+                            {formatDateDisplay(inst.dueDate, dateFmt)}
                           </p>
-                          <p
-                            className={`text-[11px] font-medium ${
-                              inst.status === 'Overdue'
-                                ? 'text-[#DC2626]'
-                                : inst.status === 'Partially Paid'
-                                ? 'text-[#F59E0B]'
-                                : inst.status === 'Paid'
-                                ? 'text-[#16A34A]'
-                                : 'text-[#747B8A]/90 dark:text-[#9CA3AF]/80'
-                            }`}
-                          >
-                            Due {formatDateDisplay(inst.dueDate, dataset.settings.dateFormat)}
-                            {inst.status !== 'Pending' ? ` · ${inst.status}` : ''}
+                          <p className={`text-[11px] font-medium ${statusTextColor[inst.status] || 'text-[#747B8A]'}`}>
+                            {displayStatus}
+                            {inst.paidAmount > 0 && inst.remainingAmount > 0.01
+                              ? ` · Paid ${formatCurrency(inst.paidAmount, inst.currency, numFmt)}`
+                              : inst.paidDate
+                              ? ` · Paid ${formatDateDisplay(inst.paidDate, dateFmt)}`
+                              : ''}
                           </p>
                         </div>
-                      </div>
+                      </button>
 
                       <div className="flex items-center gap-3 shrink-0 pl-2">
                         <span className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
@@ -521,136 +802,6 @@ export const EMITrackerPage: React.FC<EMITrackerPageProps> = ({
                     </div>
                   );
                 })}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Summary View */}
-      {view === 'summary' && (
-        <div className="space-y-4">
-          <div className="rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-5 space-y-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-semibold text-[#171A22] dark:text-[#F8FAFC]">
-                  Monthly Collection Summary ({monthLabel})
-                </h3>
-                <p className="text-xs text-[#747B8A]">
-                  Calculated in {displayCurrency} using configured exchange rates
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => shiftMonth(-1)}
-                  className="p-1.5 rounded-lg border border-[#E7EAF0] dark:border-[#30343D]"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => shiftMonth(1)}
-                  className="p-1.5 rounded-lg border border-[#E7EAF0] dark:border-[#30343D]"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="h-3 rounded-full bg-[#F7F8FA] dark:bg-[#101216] overflow-hidden">
-              <div
-                className="h-full bg-brand-gradient rounded-full transition-all"
-                style={{ width: `${Math.min(100, monthSummary.collectionPercentage)}%` }}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
-              <div>
-                <p className="text-[#747B8A]">Total Expected</p>
-                <p className="mt-0.5 text-base font-semibold tabular-nums">
-                  {formatCurrency(monthSummary.expected, displayCurrency, numFmt)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#747B8A]">Total Collected</p>
-                <p className="mt-0.5 text-base font-semibold text-[#16A34A] tabular-nums">
-                  {formatCurrency(monthSummary.collected, displayCurrency, numFmt)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#747B8A]">Partially Collected</p>
-                <p className="mt-0.5 text-base font-semibold text-[#F59E0B] tabular-nums">
-                  {formatCurrency(monthSummary.partiallyCollected, displayCurrency, numFmt)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#747B8A]">Pending</p>
-                <p className="mt-0.5 text-base font-semibold text-[#3B82F6] tabular-nums">
-                  {formatCurrency(monthSummary.pending, displayCurrency, numFmt)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#747B8A]">Overdue</p>
-                <p className="mt-0.5 text-base font-semibold text-[#DC2626] tabular-nums">
-                  {formatCurrency(monthSummary.overdue, displayCurrency, numFmt)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#747B8A]">Collection %</p>
-                <p className="mt-0.5 text-base font-semibold text-[#1677FF] tabular-nums">
-                  {monthSummary.collectionPercentage}%
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* All EMI Plans Overview */}
-          <div className="rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-6 shadow-xs">
-            <h3 className="text-base font-semibold text-[#171A22] dark:text-[#F8FAFC] mb-4">
-              All EMI Plans
-            </h3>
-            {dataset.emiPlans.length === 0 ? (
-              <p className="py-6 text-center text-xs text-[#747B8A]">
-                No EMI plans created yet.
-              </p>
-            ) : (
-              <div className="divide-y divide-[#E7EAF0]/80 dark:divide-[#30343D]/80">
-                {dataset.emiPlans.map((plan, idx) => (
-                  <div
-                    key={`${plan.id || 'plan'}-${idx}`}
-                    className="py-4 first:pt-1 last:pb-1 flex items-center justify-between gap-6"
-                  >
-                    <div className="flex items-center gap-4 min-w-0">
-                      <div className="h-10 w-10 rounded-2xl bg-[#1677FF]/10 flex items-center justify-center shrink-0">
-                        <CalendarDays className="w-4 h-4 text-[#1677FF]" />
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] truncate">
-                          {getEMIPlanDisplayName(plan, dataset.transactions, dataset.emiSchedule)}
-                        </p>
-                        <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF] truncate">
-                          {plan.personName} · {plan.frequency}
-                        </p>
-                        <p className="text-[11px] font-medium text-[#747B8A]/90 dark:text-[#9CA3AF]/80">
-                          {plan.planType} · {plan.status}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0 pl-2">
-                      <span className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
-                        {formatCurrency(plan.totalPrincipal, plan.currency, numFmt)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onViewSchedule(plan)}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#1677FF]/10 text-[#1677FF] text-xs font-semibold shrink-0 hover:bg-[#1677FF]/15 transition"
-                      >
-                        Schedule
-                      </button>
-                    </div>
-                  </div>
-                ))}
               </div>
             )}
           </div>

@@ -47,7 +47,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative z-10 w-full ${maxWidthClass} max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] shadow-2xl overflow-hidden`}
+            className={`relative z-10 w-full min-w-0 max-w-full ${maxWidthClass} max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] shadow-2xl overflow-hidden`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
@@ -75,7 +75,13 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">{children}</div>
+            <div
+              className={`flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-5 pt-4 space-y-4 ${
+                footer ? 'pb-4' : 'pb-[calc(2.25rem+env(safe-area-inset-bottom,0px))]'
+              }`}
+            >
+              {children}
+            </div>
 
             {footer && (
               <div className="px-5 py-3.5 pb-safe border-t border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] shrink-0">

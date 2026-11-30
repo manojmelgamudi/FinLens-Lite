@@ -4,7 +4,6 @@ import {
   DateRangeFilter,
   Debt,
   EMIInstallment,
-  EMIInstallmentStatus,
   EMIPlan,
   FinanceDataset,
   Investment,
@@ -12,6 +11,27 @@ import {
   PersonFinancialSummary,
   Transaction,
 } from '../types/finance';
+import {
+  addMonthsWithDueDay,
+  computeEMIOverviewMetrics,
+  computeExpenseSummary,
+  computeInstallmentStatus,
+  generateCustomEMISchedule,
+  getTodayISO,
+  isEMIInstallmentExpenseTransaction,
+  isFinancedEMIPurchaseTransaction,
+  roundCurrency,
+} from './customEmi';
+
+export {
+  computeEMIOverviewMetrics,
+  computeExpenseSummary,
+  computeInstallmentStatus,
+  getTodayISO,
+  isEMIInstallmentExpenseTransaction,
+  isFinancedEMIPurchaseTransaction,
+  roundCurrency,
+};
 
 export const DEFAULT_EXCHANGE_RATES_TO_INR: Record<string, number> = {
   INR: 1,
@@ -86,40 +106,11 @@ export function formatDateDisplay(
   return `${d}/${m}/${y}`;
 }
 
-export function getTodayISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
+export function toISODate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
-}
-
-/**
- * Computes effective installment status based on remaining amount, paid amount, and due date.
- * Never marks a fully paid, skipped, or rescheduled installment overdue.
- */
-export function computeInstallmentStatus(
-  installment: Pick<EMIInstallment, 'scheduledAmount' | 'paidAmount' | 'dueDate' | 'status'>,
-  todayISO: string = getTodayISO()
-): EMIInstallmentStatus {
-  if (installment.status === 'Skipped' || installment.status === 'Rescheduled') {
-    return installment.status;
-  }
-  const remaining = Math.max(0, roundCurrency(installment.scheduledAmount - installment.paidAmount));
-  if (remaining <= 0.01) {
-    return 'Paid';
-  }
-  if (installment.paidAmount > 0 && remaining > 0.01) {
-    return installment.dueDate && installment.dueDate < todayISO ? 'Overdue' : 'Partially Paid';
-  }
-  if (installment.dueDate && installment.dueDate < todayISO) {
-    return 'Overdue';
-  }
-  return 'Pending';
-}
-
-export function roundCurrency(val: number): number {
-  return Math.round((val + Number.EPSILON) * 100) / 100;
 }
 
 /**
@@ -173,13 +164,6 @@ export function isDateInRange(isoDate: string, filter: DateRangeFilter, todayISO
     }
   }
   return d >= start && d <= end;
-}
-
-export function toISODate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
 }
 
 /**
@@ -312,7 +296,14 @@ export function computePersonSummary(
     .map((i) => ({ ...i, status: computeInstallmentStatus(i, todayISO) }));
 
   const pendingOrOverdue = personInstallments
-    .filter((i) => i.status === 'Pending' || i.status === 'Partially Paid' || i.status === 'Overdue')
+    .filter(
+      (i) =>
+        i.status === 'Upcoming' ||
+        i.status === 'Pending' ||
+        i.status === 'Partial' ||
+        i.status === 'Partially Paid' ||
+        i.status === 'Overdue'
+    )
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
   const nextInstallment = pendingOrOverdue[0] || null;
@@ -346,136 +337,36 @@ export function computePersonSummary(
 }
 
 /**
- * Generates fixed or initial flexible EMI installment schedule.
- * Final installment is automatically adjusted if principal / installment division leaves a remainder.
+ * Generates zero-interest Custom EMI monthly installment schedule.
+ * Final installment is automatically adjusted if purchase amount / installment leaves a remainder.
  */
 export function generateEMIScheduleItems(
-  plan: Omit<EMIPlan, 'id' | 'createdAt' | 'updatedAt'> & { id: string },
-  customAmounts?: { dueDate: string; amount: number }[]
+  plan: Omit<EMIPlan, 'id' | 'createdAt' | 'updatedAt'> & { id: string }
 ): EMIInstallment[] {
-  const now = new Date().toISOString();
-  const count = Math.max(1, Math.floor(plan.numberOfInstallments));
-
-  if (plan.planType === 'Flexible' && customAmounts && customAmounts.length > 0) {
-    return customAmounts.map((item, idx) => {
-      const amt = roundCurrency(Math.max(0, item.amount));
-      const status = computeInstallmentStatus({
-        scheduledAmount: amt,
-        paidAmount: 0,
-        dueDate: item.dueDate,
-        status: 'Pending',
-      });
-      return {
-        id: `${plan.id}-I${String(idx + 1).padStart(2, '0')}`,
-        emiPlanId: plan.id,
-        personId: plan.personId,
-        personName: plan.personName,
-        installmentNumber: idx + 1,
-        dueDate: item.dueDate,
-        scheduledAmount: amt,
-        paidAmount: 0,
-        remainingAmount: amt,
-        currency: plan.currency,
-        status,
-        linkedTransactionIds: [],
-        notes: '',
-        customFields: {},
-        createdAt: now,
-        updatedAt: now,
-      };
-    });
-  }
-
-  const totalTarget = roundCurrency(
-    plan.totalPrincipal + (plan.interestRateOrAmount || 0) + (plan.processingFee || 0)
-  );
-  const baseAmount =
-    plan.installmentAmount > 0
-      ? roundCurrency(plan.installmentAmount)
-      : roundCurrency(totalTarget / count);
-
-  const items: EMIInstallment[] = [];
-  let runningAllocated = 0;
-
-  for (let i = 0; i < count; i++) {
-    const dueDate = addFrequencyToDate(
-      plan.firstDueDate || plan.startDate,
-      i,
-      plan.frequency,
-      plan.customIntervalDays,
-      plan.dueDay
-    );
-
-    let scheduledAmount = baseAmount;
-    if (i === count - 1 && totalTarget > 0) {
-      const remainder = roundCurrency(totalTarget - runningAllocated);
-      if (remainder > 0 && Math.abs(remainder - baseAmount) < baseAmount * 1.5) {
-        scheduledAmount = remainder;
-      }
-    }
-    runningAllocated = roundCurrency(runningAllocated + scheduledAmount);
-
-    const status = computeInstallmentStatus({
-      scheduledAmount,
-      paidAmount: 0,
-      dueDate,
-      status: 'Pending',
-    });
-
-    items.push({
-      id: `${plan.id}-I${String(i + 1).padStart(2, '0')}`,
-      emiPlanId: plan.id,
-      personId: plan.personId,
-      personName: plan.personName,
-      installmentNumber: i + 1,
-      dueDate,
-      scheduledAmount,
-      paidAmount: 0,
-      remainingAmount: scheduledAmount,
-      currency: plan.currency,
-      status,
-      linkedTransactionIds: [],
-      notes: '',
-      customFields: {},
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-
-  return items;
+  const method = plan.calculationMethod || 'fixed_count';
+  return generateCustomEMISchedule({
+    id: plan.id,
+    personId: plan.personId,
+    personName: plan.personName,
+    planName: plan.planName,
+    purchaseAmount: plan.totalPrincipal,
+    calculationMethod: method,
+    installmentCount: plan.numberOfInstallments,
+    monthlyInstallmentAmount: plan.installmentAmount,
+    currency: plan.currency,
+    firstDueDate: plan.firstDueDate || plan.startDate,
+    dueDay: plan.dueDay,
+  }).installments;
 }
 
 export function addFrequencyToDate(
   startIso: string,
   steps: number,
-  frequency: EMIPlan['frequency'],
-  customIntervalDays = 30,
+  _frequency?: string,
+  _customIntervalDays = 30,
   dueDay?: number
 ): string {
-  const base = new Date(`${(startIso || getTodayISO()).slice(0, 10)}T00:00:00`);
-  if (steps === 0) return toISODate(base);
-
-  if (frequency === 'Weekly') {
-    base.setDate(base.getDate() + steps * 7);
-    return toISODate(base);
-  }
-  if (frequency === 'Biweekly') {
-    base.setDate(base.getDate() + steps * 14);
-    return toISODate(base);
-  }
-  if (frequency === 'Custom') {
-    base.setDate(base.getDate() + steps * Math.max(1, customIntervalDays));
-    return toISODate(base);
-  }
-
-  const monthsPerStep = frequency === 'Quarterly' ? 3 : 1;
-  const targetMonth = base.getMonth() + steps * monthsPerStep;
-  const targetYear = base.getFullYear() + Math.floor(targetMonth / 12);
-  const normalizedMonth = ((targetMonth % 12) + 12) % 12;
-  const desiredDay = dueDay && dueDay >= 1 && dueDay <= 31 ? dueDay : base.getDate();
-  const maxDaysInMonth = new Date(targetYear, normalizedMonth + 1, 0).getDate();
-  const safeDay = Math.min(desiredDay, maxDaysInMonth);
-  return toISODate(new Date(targetYear, normalizedMonth, safeDay));
+  return addMonthsWithDueDay(startIso, steps, dueDay);
 }
 
 export type AdvanceAllocationStrategy = 'current_first' | 'oldest_pending' | 'custom';
@@ -619,12 +510,12 @@ export function computeMonthlyEMISummary(
 
     expected += sched;
     collected += paid;
-    if (inst.status === 'Partially Paid') {
+    if (inst.status === 'Partial' || inst.status === 'Partially Paid') {
       partiallyCollected += paid;
       pending += rem;
     } else if (inst.status === 'Overdue') {
       overdue += rem;
-    } else if (inst.status === 'Pending') {
+    } else if (inst.status === 'Pending' || inst.status === 'Upcoming') {
       pending += rem;
     }
   }
@@ -701,7 +592,14 @@ export function computeDashboardSummary(
 
   const upcomingInstallments = dataset.emiSchedule
     .map((i) => ({ ...i, status: computeInstallmentStatus(i, todayISO) }))
-    .filter((i) => i.status === 'Pending' || i.status === 'Partially Paid' || i.status === 'Overdue')
+    .filter(
+      (i) =>
+        i.status === 'Upcoming' ||
+        i.status === 'Pending' ||
+        i.status === 'Partial' ||
+        i.status === 'Partially Paid' ||
+        i.status === 'Overdue'
+    )
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
     .slice(0, 5);
 

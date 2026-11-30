@@ -3,16 +3,25 @@ import { ChevronDown, Download, FileSpreadsheet, Printer } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
   computeDashboardSummary,
+  computeEMIOverviewMetrics,
+  computeExpenseSummary,
   computeInstallmentStatus,
+  convertCurrency,
   formatCurrency,
   formatDateDisplay,
+  getEMIPlanDisplayName,
   getTodayISO,
+  getTransactionDisplayTitle,
+  isEMIInstallmentExpenseTransaction,
+  isFinancedEMIPurchaseTransaction,
 } from '../utils/calculations';
 import { downloadCSV, exportFullWorkbookXLSX, exportTableReportPDF } from '../utils/exportUtils';
 
 type ReportType =
   | 'complete_summary'
   | 'person_receivables'
+  | 'monthly_expenses'
+  | 'custom_emi_overview'
   | 'monthly_lending'
   | 'monthly_repayment'
   | 'emi_collection'
@@ -62,6 +71,112 @@ export const ReportsPage: React.FC = () => {
           }),
         };
 
+      case 'monthly_expenses': {
+        const activeExpenses = dataset.transactions.filter(
+          (t) => t.status === 'Active' && t.transactionType === 'Expense' && inDates(t.date)
+        );
+        const expSummary = computeExpenseSummary(activeExpenses, displayCurrency, (amt, from, to) =>
+          convertCurrency(amt, from, to, dataset.settings.exchangeRatesToINR)
+        );
+        return {
+          title: 'Monthly Expense & Custom EMI Payments Report',
+          headers: [
+            'Transaction ID',
+            'Date',
+            'Title',
+            'Account / Person',
+            'Category',
+            'Mode',
+            'Counting Rule',
+            'Amount',
+            'Currency',
+            'Method',
+            'Reference',
+          ],
+          rows: [
+            ...activeExpenses.map((t) => {
+              const financedParent = isFinancedEMIPurchaseTransaction(t);
+              const emiPayment = isEMIInstallmentExpenseTransaction(t);
+              return [
+                t.id,
+                t.date ? formatDateDisplay(t.date, dataset.settings.dateFormat) : 'Undated',
+                getTransactionDisplayTitle(t, dataset.emiPlans, dataset.emiSchedule, dataset.transactions),
+                t.personName || 'Personal Expense',
+                t.category || 'Expense',
+                t.transactionMode,
+                financedParent
+                  ? 'Financed Purchase (Excluded from cash outflow)'
+                  : emiPayment
+                  ? 'EMI Installment Paid (Counted)'
+                  : 'One-time Expense (Counted)',
+                String(t.amount),
+                t.currency,
+                t.paymentMethod || '',
+                t.referenceNumber || '',
+              ];
+            }),
+            [
+              'TOTAL',
+              '',
+              'Actual Expenses Paid (Excl. Double-Counted Financed EMIs)',
+              '',
+              '',
+              '',
+              `EMI Paid: ${formatCurrency(expSummary.emiInstallmentsPaid, displayCurrency, numFmt)}`,
+              String(expSummary.actualExpenseOutflow),
+              displayCurrency,
+              '',
+              `Excluded Financed: ${formatCurrency(expSummary.financedPurchasesExcluded, displayCurrency, numFmt)}`,
+            ],
+          ],
+        };
+      }
+
+      case 'custom_emi_overview': {
+        const plans = dataset.emiPlans.filter((p) => p.status !== 'Cancelled' && inDates(p.firstDueDate));
+        return {
+          title: 'Custom EMI Plans Overview',
+          headers: [
+            'Plan ID',
+            'EMI Name',
+            'Account / Person',
+            'Method',
+            'Purchase Amount',
+            'Monthly Amount',
+            'Installments',
+            'First Due',
+            'Paid',
+            'Remaining',
+            'Next Due',
+            'Status',
+          ],
+          rows: plans.map((plan) => {
+            const insts = dataset.emiSchedule
+              .filter((i) => i.emiPlanId === plan.id)
+              .map((i) => ({ ...i, status: computeInstallmentStatus(i, todayISO) }));
+            const paidAmt = insts.reduce((s, i) => s + i.paidAmount, 0);
+            const remAmt = insts.reduce((s, i) => s + i.remainingAmount, 0);
+            const nextDue = insts
+              .filter((i) => i.remainingAmount > 0.01)
+              .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+            return [
+              plan.id,
+              getEMIPlanDisplayName(plan, dataset.transactions, dataset.emiSchedule),
+              plan.personName || 'Personal Expense',
+              plan.calculationMethod === 'fixed_monthly' ? 'Fixed Monthly' : 'Fixed Count',
+              formatCurrency(plan.totalPrincipal, plan.currency, numFmt),
+              formatCurrency(plan.installmentAmount, plan.currency, numFmt),
+              String(plan.numberOfInstallments),
+              formatDateDisplay(plan.firstDueDate, dataset.settings.dateFormat),
+              formatCurrency(paidAmt, plan.currency, numFmt),
+              formatCurrency(remAmt, plan.currency, numFmt),
+              nextDue ? formatDateDisplay(nextDue.dueDate, dataset.settings.dateFormat) : 'Settled',
+              plan.status,
+            ];
+          }),
+        };
+      }
+
       case 'monthly_lending': {
         const list = dataset.transactions.filter(
           (t) => t.status === 'Active' && t.transactionType === 'Lending' && inDates(t.date)
@@ -107,15 +222,30 @@ export const ReportsPage: React.FC = () => {
           .filter((i) => (reportType === 'overdue_emi' ? i.status === 'Overdue' : true));
         return {
           title: reportType === 'overdue_emi' ? 'Overdue EMI Report' : 'EMI Collection Report',
-          headers: ['Installment ID', 'Person', 'Due Date', 'Scheduled', 'Paid', 'Remaining', 'Currency', 'Status'],
+          headers: [
+            'Installment ID',
+            'Account / Person',
+            'Due Date',
+            'Scheduled',
+            'Paid',
+            'Remaining',
+            'Currency',
+            'Payment Date',
+            'Method',
+            'Reference',
+            'Status',
+          ],
           rows: list.map((i) => [
             i.id,
-            i.personName,
+            i.personName || 'Personal Expense',
             formatDateDisplay(i.dueDate, dataset.settings.dateFormat),
             String(i.scheduledAmount),
             String(i.paidAmount),
             String(i.remainingAmount),
             i.currency,
+            i.paidDate ? formatDateDisplay(i.paidDate, dataset.settings.dateFormat) : '',
+            i.paymentMethod || '',
+            i.referenceNumber || '',
             i.status,
           ]),
         };
@@ -158,7 +288,17 @@ export const ReportsPage: React.FC = () => {
             ]),
         };
 
-      default:
+      default: {
+        const expSummary = computeExpenseSummary(dataset.transactions, displayCurrency, (amt, from, to) =>
+          convertCurrency(amt, from, to, dataset.settings.exchangeRatesToINR)
+        );
+        const emiOverview = computeEMIOverviewMetrics(
+          dataset.emiPlans,
+          dataset.emiSchedule,
+          displayCurrency,
+          (amt, from, to) => convertCurrency(amt, from, to, dataset.settings.exchangeRatesToINR),
+          todayISO
+        );
         return {
           title: 'Complete Financial Summary',
           headers: ['Metric', 'Value'],
@@ -166,11 +306,17 @@ export const ReportsPage: React.FC = () => {
             [`Total Consolidated Receivables (${displayCurrency})`, formatCurrency(summary.totalReceivablesDisplay, displayCurrency, numFmt)],
             ['Native INR Receivables', formatCurrency(summary.inrReceivablesNative, 'INR', numFmt)],
             ['Separate USD Lending', formatCurrency(summary.usdReceivablesNative, 'USD', 'en-US')],
+            [`Actual Expenses Paid (${displayCurrency}, Excl. Double-Counted Financed EMIs)`, formatCurrency(expSummary.actualExpenseOutflow, displayCurrency, numFmt)],
+            [`EMI Installments Paid (${displayCurrency})`, formatCurrency(expSummary.emiInstallmentsPaid, displayCurrency, numFmt)],
+            ['Active Custom EMIs', String(emiOverview.activeEmiCount)],
+            [`Monthly Custom EMI Commitment (${displayCurrency})`, formatCurrency(emiOverview.totalMonthlyCommitments, displayCurrency, numFmt)],
+            [`Custom EMI Remaining Balance (${displayCurrency})`, formatCurrency(emiOverview.remainingBalance, displayCurrency, numFmt)],
             [`Investments Portfolio (${displayCurrency})`, formatCurrency(summary.investmentMetrics.totalCurrentValue, displayCurrency, numFmt)],
             [`Outstanding Debts (${displayCurrency})`, formatCurrency(summary.debtMetrics.remainingLiabilities, displayCurrency, numFmt)],
             ['Exchange Rate Assumption (USD to INR)', `1 USD = ₹${summary.exchangeRateUSDToINR}`],
           ],
         };
+      }
     }
   }, [reportType, dateFrom, dateTo, dataset, summary, displayCurrency, numFmt, todayISO]);
 
@@ -230,6 +376,8 @@ export const ReportsPage: React.FC = () => {
             className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
           >
             <option value="person_receivables">Person-wise Receivables</option>
+            <option value="monthly_expenses">Monthly Expense &amp; EMI Payments</option>
+            <option value="custom_emi_overview">Custom EMI Plans Overview</option>
             <option value="complete_summary">Complete Financial Summary</option>
             <option value="monthly_lending">Lending Report</option>
             <option value="monthly_repayment">Repayment Report</option>
@@ -241,19 +389,19 @@ export const ReportsPage: React.FC = () => {
           <ChevronDown className="w-4 h-4 text-[#747B8A] pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="grid grid-cols-1 sm:flex items-center gap-2 text-xs min-w-0">
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+            className="min-w-0 flex-1 rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
           />
-          <span className="text-[#747B8A]">to</span>
+          <span className="text-[#747B8A] text-center shrink-0">to</span>
           <input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+            className="min-w-0 flex-1 rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
           />
         </div>
       </div>

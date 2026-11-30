@@ -23,7 +23,15 @@ function addTransaction(params) {
     if (isOperationProcessed_(params.operationId)) {
       return { duplicate: true };
     }
-    var person = assertPersonExists_(params.personId);
+    var txType = String(params.transactionType || 'Lending');
+    var hasPersonId = Boolean(String(params.personId || '').trim());
+    var person = null;
+    if (hasPersonId) {
+      person = assertPersonExists_(params.personId);
+    } else if (txType !== 'Expense') {
+      throw new Error('Person ID is required for ' + txType + ' transactions.');
+    }
+
     var amount = validatePositiveAmount_(params.amount, false);
     var currency = validateCurrency_(params.currency || 'INR');
     var date = validateIsoDate_(params.date, true);
@@ -37,17 +45,18 @@ function addTransaction(params) {
     var record = {
       'Transaction ID': id,
       'Date': date,
-      'Person ID': person['Person ID'],
-      'Person Name': person['Name'],
-      'Transaction Type': String(params.transactionType || 'Lending'),
+      'Person ID': person ? person['Person ID'] : '',
+      'Person Name': person ? person['Name'] : String(params.personName || 'Personal Expense'),
+      'Transaction Type': txType,
       'Transaction Mode': String(params.transactionMode || 'One-time'),
       'Description': String(params.description || '').trim(),
       'Amount': amount,
       'Currency': currency,
       'INR Equivalent': inrEquiv,
-      'Category': String(params.category || 'Personal Loan'),
+      'Category': String(params.category || (txType === 'Expense' ? 'Other' : 'Personal Loan')),
       'Payment Method': String(params.paymentMethod || ''),
-      'Reference / Notes': String(params.notes || params.referenceNumber || ''),
+      'Reference Number': String(params.referenceNumber || ''),
+      'Reference / Notes': String(params.notes || ''),
       'EMI Plan ID': String(params.emiPlanId || ''),
       'EMI Installment ID': String(params.emiInstallmentId || ''),
       'Reduces Principal': params.reducesPrincipal ? 'TRUE' : 'FALSE',
@@ -85,7 +94,8 @@ function updateTransaction(params) {
       'INR Equivalent': inrEquiv,
       'Category': String(params.category || existing.category),
       'Payment Method': String(params.paymentMethod || ''),
-      'Reference / Notes': String(params.notes || ''),
+      'Reference Number': String(params.referenceNumber !== undefined ? params.referenceNumber : (existing.referenceNumber || '')),
+      'Reference / Notes': String(params.notes !== undefined ? params.notes : (existing.notes || '')),
       'Reduces Principal': params.reducesPrincipal ? 'TRUE' : 'FALSE',
       'Custom Fields JSON': JSON.stringify(params.customFields || existing.customFields || {}),
       'Updated At': new Date().toISOString()

@@ -26,6 +26,7 @@ import {
   getEMIPlanDisplayName,
   getTodayISO,
   getTransactionDisplayTitle,
+  isFinancedEMIPurchaseTransaction,
 } from '../utils/calculations';
 import { exportPersonStatementPDF } from '../utils/exportUtils';
 import { BottomSheet } from '../components/common/BottomSheet';
@@ -132,6 +133,15 @@ export const PersonProfilePage: React.FC<PersonProfilePageProps> = ({
 
   const txVisual = (tx: Transaction) => {
     switch (tx.transactionType) {
+      case 'Expense': {
+        const isFinancedParent = isFinancedEMIPurchaseTransaction(tx);
+        return {
+          icon: <ArrowUpRight className={`w-4 h-4 ${isFinancedParent ? 'text-[#747B8A]' : 'text-[#DC2626]'}`} />,
+          bg: isFinancedParent ? 'bg-[#747B8A]/10' : 'bg-[#DC2626]/10',
+          sign: isFinancedParent ? '' : '−',
+          color: isFinancedParent ? 'text-[#747B8A] dark:text-[#9CA3AF]' : 'text-[#DC2626]',
+        };
+      }
       case 'Lending':
         return {
           icon: <ArrowUpRight className="w-4 h-4 text-[#1677FF]" />,
@@ -312,7 +322,7 @@ export const PersonProfilePage: React.FC<PersonProfilePageProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="inline-flex max-w-full items-center gap-1 p-1 rounded-full bg-[#EEF1F6]/90 dark:bg-[#161920] border border-[#E7EAF0] dark:border-[#30343D] overflow-x-auto">
+      <div className="grid grid-cols-3 w-full items-center gap-1 p-1 rounded-full bg-[#EEF1F6]/90 dark:bg-[#161920] border border-[#E7EAF0] dark:border-[#30343D]">
         {(
           [
             { id: 'overview', label: 'Overview' },
@@ -324,7 +334,7 @@ export const PersonProfilePage: React.FC<PersonProfilePageProps> = ({
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-1.5 rounded-full text-xs transition whitespace-nowrap shrink-0 ${
+            className={`w-full px-2 sm:px-4 py-2 rounded-full text-xs text-center truncate transition ${
               activeTab === tab.id
                 ? 'bg-white dark:bg-[#232732] text-[#171A22] dark:text-[#F8FAFC] font-semibold shadow-xs'
                 : 'text-[#747B8A] dark:text-[#9CA3AF] font-medium hover:text-[#171A22] dark:hover:text-[#F8FAFC]'
@@ -436,6 +446,7 @@ export const PersonProfilePage: React.FC<PersonProfilePageProps> = ({
           <div className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#EEF1F6]/90 dark:bg-[#161920] p-1 border border-[#E7EAF0] dark:border-[#30343D] overflow-x-auto">
             {[
               { id: 'all', label: 'All' },
+              { id: 'Expense', label: 'Expense' },
               { id: 'Lending', label: 'Lending' },
               { id: 'Repayment', label: 'Repayment' },
               { id: 'Interest Earned', label: 'Interest' },
@@ -725,6 +736,10 @@ export const PersonProfilePage: React.FC<PersonProfilePageProps> = ({
                       className={`py-2.5 text-right font-semibold whitespace-nowrap tabular-nums align-top ${
                         tx.status === 'Reversed'
                           ? 'line-through text-[#747B8A]'
+                          : isFinancedEMIPurchaseTransaction(tx)
+                          ? 'text-[#747B8A]'
+                          : tx.transactionType === 'Expense'
+                          ? 'text-[#DC2626]'
                           : tx.transactionType === 'Repayment'
                           ? 'text-[#16A34A]'
                           : 'text-[#171A22]'
@@ -932,6 +947,10 @@ export const PersonProfilePage: React.FC<PersonProfilePageProps> = ({
                           className={`py-2.5 text-right font-semibold whitespace-nowrap tabular-nums align-top ${
                             tx.status === 'Reversed'
                               ? 'line-through text-[#747B8A]'
+                              : isFinancedEMIPurchaseTransaction(tx)
+                              ? 'text-[#747B8A]'
+                              : tx.transactionType === 'Expense'
+                              ? 'text-[#DC2626]'
                               : tx.transactionType === 'Repayment'
                               ? 'text-[#16A34A]'
                               : 'text-[#171A22]'

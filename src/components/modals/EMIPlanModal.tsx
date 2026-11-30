@@ -1,13 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useFinance } from '../../context/FinanceContext';
-import { EMIFrequency, EMIPlanType } from '../../types/finance';
-import {
-  addFrequencyToDate,
-  formatCurrency,
-  generateEMIScheduleItems,
-  getTodayISO,
-  roundCurrency,
-} from '../../utils/calculations';
+import { EMICalculationMethod } from '../../types/finance';
+import { formatCurrency, formatDateDisplay, getTodayISO } from '../../utils/calculations';
+import { generateCustomEMISchedule } from '../../utils/customEmi';
 import { BottomSheet } from '../common/BottomSheet';
 import { CustomFieldsRenderer } from '../common/CustomFieldsRenderer';
 
@@ -27,199 +22,154 @@ export const EMIPlanModal: React.FC<EMIPlanModalProps> = ({
 
   const [personId, setPersonId] = useState('');
   const [planName, setPlanName] = useState('');
-  const [planType, setPlanType] = useState<EMIPlanType>('Fixed');
-  const [totalPrincipal, setTotalPrincipal] = useState('');
-  const [installmentAmount, setInstallmentAmount] = useState('');
-  const [currency, setCurrency] = useState('INR');
-  const [frequency, setFrequency] = useState<EMIFrequency>('Monthly');
-  const [customIntervalDays, setCustomIntervalDays] = useState('30');
-  const [startDate, setStartDate] = useState(getTodayISO());
+  const [calculationMethod, setCalculationMethod] = useState<EMICalculationMethod>('fixed_count');
+  const [purchaseAmount, setPurchaseAmount] = useState('');
+  const [installmentCount, setInstallmentCount] = useState('6');
+  const [monthlyInstallmentAmount, setMonthlyInstallmentAmount] = useState('');
+  const [currency, setCurrency] = useState(dataset.settings.defaultCurrency || 'INR');
   const [firstDueDate, setFirstDueDate] = useState(getTodayISO());
   const [dueDay, setDueDay] = useState(String(new Date().getDate()));
-  const [numberOfInstallments, setNumberOfInstallments] = useState('6');
-  const [interest, setInterest] = useState('0');
-  const [processingFee, setProcessingFee] = useState('0');
   const [notes, setNotes] = useState('');
   const [customFields, setCustomFields] = useState<Record<string, string | number | boolean>>({});
-  const [flexibleRows, setFlexibleRows] = useState<{ dueDate: string; amount: string }[]>([]);
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    const pId = defaultPersonId || activePeople[0]?.id || '';
+    const pId = defaultPersonId || '';
     const p = activePeople.find((x) => x.id === pId);
     setPersonId(pId);
     setCurrency(p?.defaultCurrency || dataset.settings.defaultCurrency || 'INR');
     setPlanName('');
-    setPlanType('Fixed');
-    setTotalPrincipal('');
-    setInstallmentAmount('');
-    setFrequency('Monthly');
-    setCustomIntervalDays('30');
+    setCalculationMethod('fixed_count');
+    setPurchaseAmount('');
+    setInstallmentCount('6');
+    setMonthlyInstallmentAmount('');
     const today = getTodayISO();
-    setStartDate(today);
     setFirstDueDate(today);
     setDueDay(String(Number(today.slice(8, 10)) || 1));
-    setNumberOfInstallments('6');
-    setInterest('0');
-    setProcessingFee('0');
     setNotes('');
     setCustomFields({});
-    setShowAdvanced(false);
   }, [open, defaultPersonId]);
 
-  const countNum = Math.max(1, Math.min(120, Math.floor(Number(numberOfInstallments) || 1)));
-  const principalNum = Number(totalPrincipal) || 0;
-  const interestNum = Number(interest) || 0;
-  const feeNum = Number(processingFee) || 0;
-  const totalPayable = roundCurrency(principalNum + interestNum + feeNum);
+  const purchaseAmtNum = Number(purchaseAmount) || 0;
+  const countNum = Math.max(1, Math.min(240, Math.floor(Number(installmentCount) || 1)));
+  const monthlyAmtNum = Number(monthlyInstallmentAmount) || 0;
 
-  // Auto-suggest installment amount when principal or count changes in Fixed mode
-  useEffect(() => {
-    if (planType === 'Fixed' && totalPayable > 0 && countNum > 0) {
-      setInstallmentAmount(String(roundCurrency(totalPayable / countNum)));
-    }
-  }, [totalPrincipal, interest, processingFee, numberOfInstallments, planType]);
+  const schedulePreview = useMemo(() => {
+    if (purchaseAmtNum <= 0) return null;
+    if (calculationMethod === 'fixed_monthly' && monthlyAmtNum <= 0) return null;
 
-  // Keep flexible rows synced with installment count
-  useEffect(() => {
-    if (planType !== 'Flexible') return;
-    const suggested = countNum > 0 && totalPayable > 0 ? roundCurrency(totalPayable / countNum) : 0;
-    const rows: { dueDate: string; amount: string }[] = [];
-    for (let i = 0; i < countNum; i++) {
-      const existing = flexibleRows[i];
-      rows.push({
-        dueDate:
-          existing?.dueDate ||
-          addFrequencyToDate(
-            firstDueDate,
-            i,
-            frequency,
-            Number(customIntervalDays) || 30,
-            Number(dueDay) || 1
-          ),
-        amount: existing?.amount ?? String(suggested),
-      });
-    }
-    setFlexibleRows(rows);
-  }, [planType, countNum, firstDueDate, frequency]);
-
-  const previewSchedule = useMemo(() => {
-    if (principalNum <= 0) return [];
     const person = activePeople.find((p) => p.id === personId);
-    const customAmounts =
-      planType === 'Flexible'
-        ? flexibleRows.map((r) => ({ dueDate: r.dueDate, amount: Number(r.amount) || 0 }))
-        : undefined;
-
-    return generateEMIScheduleItems(
-      {
+    try {
+      return generateCustomEMISchedule({
         id: 'PREVIEW',
         personId,
-        personName: person?.name || '',
-        planName: planName || 'EMI Plan',
-        planType,
-        totalPrincipal: principalNum,
-        installmentAmount: Number(installmentAmount) || roundCurrency(totalPayable / countNum),
+        personName: person?.name || 'Personal Expense',
+        planName: planName || 'Custom EMI',
+        purchaseAmount: purchaseAmtNum,
+        calculationMethod,
+        installmentCount: countNum,
+        monthlyInstallmentAmount: monthlyAmtNum,
         currency,
-        frequency,
-        customIntervalDays: Number(customIntervalDays) || 30,
-        startDate,
         firstDueDate,
         dueDay: Number(dueDay) || 1,
-        numberOfInstallments: countNum,
-        endDate: '',
-        interestRateOrAmount: interestNum,
-        processingFee: feeNum,
-        status: 'Active',
-        notes,
-        customFields,
-      },
-      customAmounts
-    );
+      });
+    } catch {
+      return null;
+    }
   }, [
+    purchaseAmtNum,
+    calculationMethod,
+    countNum,
+    monthlyAmtNum,
     personId,
     planName,
-    planType,
-    principalNum,
-    installmentAmount,
     currency,
-    frequency,
-    customIntervalDays,
-    startDate,
     firstDueDate,
     dueDay,
-    countNum,
-    interestNum,
-    feeNum,
-    flexibleRows,
+    activePeople,
   ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!personId) return setError('Please select a person.');
-    if (!planName.trim()) return setError('Please enter an EMI plan name.');
-    if (principalNum <= 0) return setError('Total principal must be positive.');
-    if (previewSchedule.length === 0) return setError('Schedule could not be generated.');
+    if (saving) return;
+    if (!planName.trim()) return setError('Please enter an EMI name.');
+    if (purchaseAmtNum <= 0) return setError('Purchase amount must be greater than zero.');
+    if (calculationMethod === 'fixed_count' && countNum < 1) {
+      return setError('Number of installments must be at least 1.');
+    }
+    if (calculationMethod === 'fixed_monthly' && monthlyAmtNum <= 0) {
+      return setError('Monthly installment amount must be greater than zero.');
+    }
+    if (!schedulePreview || schedulePreview.installments.length === 0) {
+      return setError('Schedule could not be generated. Please check your entries.');
+    }
 
     setSaving(true);
     setError(null);
-    const lastDue = previewSchedule[previewSchedule.length - 1]?.dueDate || firstDueDate;
+    const { planMeta, installments } = schedulePreview;
+    const person = activePeople.find((p) => p.id === personId);
+    const lastDue = installments[installments.length - 1]?.dueDate || firstDueDate;
 
     const ok = await performSyncAction(
-      'createEMIPlan',
+      'createCustomEMIExpense',
       {
         personId,
+        personName: person?.name || 'Personal Expense',
         planName: planName.trim(),
-        planType,
-        totalPrincipal: principalNum,
-        installmentAmount:
-          Number(installmentAmount) || roundCurrency(totalPayable / countNum),
+        description: planName.trim(),
+        calculationMethod,
+        planCategory: 'Expense',
+        totalPrincipal: purchaseAmtNum,
+        amount: purchaseAmtNum,
+        installmentAmount: planMeta.monthlyInstallmentAmount,
         currency,
-        frequency,
-        customIntervalDays: Number(customIntervalDays) || 30,
-        startDate,
+        date: getTodayISO(),
+        startDate: getTodayISO(),
         firstDueDate,
-        dueDay: Number(dueDay) || 1,
-        numberOfInstallments: countNum,
+        dueDay: Math.max(1, Math.min(31, Math.floor(Number(dueDay) || 1))),
+        numberOfInstallments: planMeta.numberOfInstallments,
         endDate: lastDue,
-        interestRateOrAmount: interestNum,
-        processingFee: feeNum,
+        category: 'EMI Purchase',
         notes: notes.trim(),
         customFields,
-        installments: previewSchedule,
+        installments,
       },
-      `Created EMI Plan "${planName.trim()}" (${countNum} installments)`
+      `Created Custom EMI "${planName.trim()}" (${planMeta.numberOfInstallments} monthly installments)`
     );
     setSaving(false);
     if (ok) onClose();
   };
 
   const inputClass =
-    'w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2 text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40';
+    'w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2 text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40';
+
+  const numFmt = dataset.settings.numberFormat;
 
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
-      title="Create EMI Plan"
-      subtitle="Generates separate EMI Plan & Installment Schedule records. Unpaid installments never count as received."
+      title="Create Custom EMI"
+      subtitle="Zero-interest custom monthly installments. Future expenses are only created when you pay."
       maxWidthClass="sm:max-w-2xl"
       footer={
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-[#747B8A] dark:text-[#9CA3AF]">
-            {previewSchedule.length} installments · Total{' '}
-            <span className="font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
-              {formatCurrency(
-                previewSchedule.reduce((acc, s) => acc + s.scheduledAmount, 0),
-                currency
-              )}
-            </span>
+            {schedulePreview ? (
+              <>
+                {schedulePreview.planMeta.numberOfInstallments} monthly installments ·{' '}
+                <span className="font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums">
+                  {formatCurrency(schedulePreview.planMeta.purchaseAmount, currency, numFmt)}
+                </span>
+              </>
+            ) : (
+              'Enter purchase details to preview schedule'
+            )}
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 ml-auto">
             <button
               type="button"
               onClick={onClose}
@@ -229,46 +179,41 @@ export const EMIPlanModal: React.FC<EMIPlanModalProps> = ({
             </button>
             <button
               type="submit"
-              form="emi-plan-form"
+              form="custom-emi-plan-form"
               disabled={saving}
               className="px-5 py-2.5 rounded-xl bg-brand-gradient text-sm font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-50"
             >
-              {saving ? 'Generating...' : 'Save EMI Plan'}
+              {saving ? 'Creating...' : 'Create Custom EMI'}
             </button>
           </div>
         </div>
       }
     >
-      <form id="emi-plan-form" onSubmit={handleSubmit} className="space-y-4">
+      <form id="custom-emi-plan-form" onSubmit={handleSubmit} className="space-y-4 min-w-0 max-w-full">
         {error && (
           <p className="text-xs font-medium text-[#DC2626] bg-[#DC2626]/5 rounded-xl px-3 py-2">
             {error}
           </p>
         )}
 
-        {/* Fixed vs Flexible Segmented Switch */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101216] border border-[#E7EAF0] dark:border-[#30343D]">
-          {(['Fixed', 'Flexible'] as EMIPlanType[]).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setPlanType(mode)}
-              className={`py-2 text-xs font-semibold rounded-lg transition ${
-                planType === mode
-                  ? 'bg-white dark:bg-[#1A1D24] text-[#1677FF] shadow-xs'
-                  : 'text-[#747B8A] dark:text-[#9CA3AF]'
-              }`}
-            >
-              {mode} EMI Plan
-            </button>
-          ))}
-        </div>
-
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-[#747B8A] mb-1">Person *</label>
-            <select
+          <div className="min-w-0">
+            <label className="block text-xs font-medium text-[#747B8A] mb-1">EMI Name *</label>
+            <input
+              type="text"
               required
+              value={planName}
+              onChange={(e) => setPlanName(e.target.value)}
+              placeholder="e.g., MacBook Pro / Furniture"
+              className={inputClass}
+            />
+          </div>
+
+          <div className="min-w-0">
+            <label className="block text-xs font-medium text-[#747B8A] mb-1">
+              Account / Person (Optional)
+            </label>
+            <select
               value={personId}
               onChange={(e) => {
                 setPersonId(e.target.value);
@@ -277,7 +222,7 @@ export const EMIPlanModal: React.FC<EMIPlanModalProps> = ({
               }}
               className={inputClass}
             >
-              <option value="">Select person</option>
+              <option value="">Personal Expense (Self)</option>
               {activePeople.map((p, idx) => (
                 <option key={`${p.id || 'p'}-${idx}`} value={p.id}>
                   {p.name} ({p.id})
@@ -285,38 +230,33 @@ export const EMIPlanModal: React.FC<EMIPlanModalProps> = ({
               ))}
             </select>
           </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#747B8A] mb-1">EMI Plan Name *</label>
-            <input
-              type="text"
-              required
-              value={planName}
-              onChange={(e) => setPlanName(e.target.value)}
-              placeholder="e.g., Bike Loan / Consolidation"
-              className={inputClass}
-            />
-          </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="col-span-1 sm:col-span-2">
-            <label className="block text-xs font-medium text-[#747B8A] mb-1">Total Principal *</label>
+        {/* Purchase Amount & Currency */}
+        <div className="grid grid-cols-3 gap-3">
+          <div className="col-span-2 min-w-0">
+            <label className="block text-xs font-medium text-[#747B8A] mb-1">
+              Purchase Amount *
+            </label>
             <input
               type="number"
               step="0.01"
-              min="1"
+              min="0.01"
               required
-              value={totalPrincipal}
-              onChange={(e) => setTotalPrincipal(e.target.value)}
+              value={purchaseAmount}
+              onChange={(e) => setPurchaseAmount(e.target.value)}
               placeholder="0.00"
-              className={`${inputClass} tabular-nums`}
+              className={`${inputClass} font-semibold tabular-nums`}
             />
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-medium text-[#747B8A] mb-1">Currency</label>
-            <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={inputClass}>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className={inputClass}
+            >
               {dataset.lists.currencies.map((c, idx) => (
                 <option key={`${c}-${idx}`} value={c}>
                   {c}
@@ -324,165 +264,177 @@ export const EMIPlanModal: React.FC<EMIPlanModalProps> = ({
               ))}
             </select>
           </div>
+        </div>
 
-          <div>
-            <label className="block text-xs font-medium text-[#747B8A] mb-1">Installments *</label>
-            <input
-              type="number"
-              min="1"
-              max="120"
-              required
-              value={numberOfInstallments}
-              onChange={(e) => setNumberOfInstallments(e.target.value)}
-              className={`${inputClass} tabular-nums`}
-            />
+        {/* Calculation Method Segmented Switch */}
+        <div className="space-y-1.5 min-w-0">
+          <label className="block text-xs font-medium text-[#747B8A]">
+            Calculation Method *
+          </label>
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101216] border border-[#E7EAF0] dark:border-[#30343D]">
+            <button
+              type="button"
+              onClick={() => setCalculationMethod('fixed_count')}
+              className={`py-2 px-2 text-xs font-semibold rounded-lg transition ${
+                calculationMethod === 'fixed_count'
+                  ? 'bg-white dark:bg-[#1A1D24] text-[#1677FF] shadow-xs'
+                  : 'text-[#747B8A] dark:text-[#9CA3AF]'
+              }`}
+            >
+              Fixed Installment Count
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalculationMethod('fixed_monthly')}
+              className={`py-2 px-2 text-xs font-semibold rounded-lg transition ${
+                calculationMethod === 'fixed_monthly'
+                  ? 'bg-white dark:bg-[#1A1D24] text-[#1677FF] shadow-xs'
+                  : 'text-[#747B8A] dark:text-[#9CA3AF]'
+              }`}
+            >
+              Fixed Monthly Amount
+            </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-[#747B8A] mb-1">Frequency</label>
-            <select
-              value={frequency}
-              onChange={(e) => setFrequency(e.target.value as EMIFrequency)}
-              className={inputClass}
-            >
-              {dataset.lists.emiFrequencies.map((f, idx) => (
-                <option key={`${f}-${idx}`} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* Dynamic Method Input + Auto-calculated Summary */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {calculationMethod === 'fixed_count' ? (
+            <>
+              <div className="min-w-0">
+                <label className="block text-xs font-medium text-[#747B8A] mb-1">
+                  Number of Installments *
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="240"
+                  required
+                  value={installmentCount}
+                  onChange={(e) => setInstallmentCount(e.target.value)}
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+              <div className="min-w-0 rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2 flex flex-col justify-center">
+                <span className="text-[11px] text-[#747B8A]">Calculated Monthly Amount</span>
+                <span className="text-sm font-semibold text-[#1677FF] tabular-nums">
+                  {schedulePreview
+                    ? formatCurrency(schedulePreview.planMeta.monthlyInstallmentAmount, currency, numFmt)
+                    : '—'}
+                </span>
+                {schedulePreview?.planMeta.hasUnevenFinal && (
+                  <span className="text-[11px] text-[#747B8A] tabular-nums">
+                    Final installment:{' '}
+                    {formatCurrency(schedulePreview.planMeta.finalInstallmentAmount, currency, numFmt)}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="min-w-0">
+                <label className="block text-xs font-medium text-[#747B8A] mb-1">
+                  Monthly Installment Amount *
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={monthlyInstallmentAmount}
+                  onChange={(e) => setMonthlyInstallmentAmount(e.target.value)}
+                  placeholder="0.00"
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+              <div className="min-w-0 rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2 flex flex-col justify-center">
+                <span className="text-[11px] text-[#747B8A]">Calculated Installments</span>
+                <span className="text-sm font-semibold text-[#1677FF] tabular-nums">
+                  {schedulePreview
+                    ? `${schedulePreview.planMeta.numberOfInstallments} months`
+                    : '—'}
+                </span>
+                {schedulePreview?.planMeta.hasUnevenFinal && (
+                  <span className="text-[11px] text-[#747B8A] tabular-nums">
+                    Final installment:{' '}
+                    {formatCurrency(schedulePreview.planMeta.finalInstallmentAmount, currency, numFmt)}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+        </div>
 
-          <div>
-            <label className="block text-xs font-medium text-[#747B8A] mb-1">First Due Date *</label>
+        {/* First Installment Date & Monthly Due Day */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="min-w-0">
+            <label className="block text-xs font-medium text-[#747B8A] mb-1">
+              First Installment Date *
+            </label>
             <input
               type="date"
               required
               value={firstDueDate}
               onChange={(e) => {
                 setFirstDueDate(e.target.value);
-                if (e.target.value) setDueDay(String(Number(e.target.value.slice(8, 10)) || 1));
+                if (e.target.value) {
+                  setDueDay(String(Number(e.target.value.slice(8, 10)) || 1));
+                }
               }}
               className={inputClass}
             />
           </div>
 
-          {planType === 'Fixed' && (
-            <div className="col-span-2 sm:col-span-1">
-              <label className="block text-xs font-medium text-[#747B8A] mb-1">Installment Amount</label>
-              <input
-                type="number"
-                step="0.01"
-                min="1"
-                value={installmentAmount}
-                onChange={(e) => setInstallmentAmount(e.target.value)}
-                className={`${inputClass} tabular-nums`}
-              />
-            </div>
-          )}
-
-          {frequency === 'Custom' && (
-            <div>
-              <label className="block text-xs font-medium text-[#747B8A] mb-1">Every (Days)</label>
-              <input
-                type="number"
-                min="1"
-                value={customIntervalDays}
-                onChange={(e) => setCustomIntervalDays(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-          )}
+          <div className="min-w-0">
+            <label className="block text-xs font-medium text-[#747B8A] mb-1">
+              Monthly Due Day (1–31) *
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="31"
+              required
+              value={dueDay}
+              onChange={(e) => setDueDay(e.target.value)}
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowAdvanced((s) => !s)}
-          className="text-xs font-semibold text-[#1677FF] hover:underline"
-        >
-          {showAdvanced ? 'Hide advanced EMI options' : '+ Start date, due day, interest, processing fee & notes'}
-        </button>
+        <div className="min-w-0">
+          <label className="block text-xs font-medium text-[#747B8A] mb-1">
+            Notes (Optional)
+          </label>
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Merchant, card, or purchase notes..."
+            className={inputClass}
+          />
+        </div>
 
-        {showAdvanced && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-            <div>
-              <label className="block text-xs font-medium text-[#747B8A] mb-1">Start Date</label>
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputClass} />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#747B8A] mb-1">Due Day (1–31)</label>
-              <input type="number" min="1" max="31" value={dueDay} onChange={(e) => setDueDay(e.target.value)} className={inputClass} />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#747B8A] mb-1">Interest Total</label>
-              <input type="number" step="0.01" min="0" value={interest} onChange={(e) => setInterest(e.target.value)} className={inputClass} />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#747B8A] mb-1">Processing Fee</label>
-              <input type="number" step="0.01" min="0" value={processingFee} onChange={(e) => setProcessingFee(e.target.value)} className={inputClass} />
-            </div>
-            <div className="col-span-2 sm:col-span-4">
-              <label className="block text-xs font-medium text-[#747B8A] mb-1">Notes</label>
-              <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Terms or agreement notes" className={inputClass} />
-            </div>
-          </div>
-        )}
-
-        {/* Flexible Schedule Editor OR Fixed Schedule Preview */}
-        {planType === 'Flexible' && flexibleRows.length > 0 && (
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-[#171A22] dark:text-[#F8FAFC]">
-              Customize Individual Installments
-            </p>
-            <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
-              {flexibleRows.map((row, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                  <span className="col-span-2 text-xs font-medium text-[#747B8A] tabular-nums">
-                    #{idx + 1}
-                  </span>
-                  <input
-                    type="date"
-                    value={row.dueDate}
-                    onChange={(e) => {
-                      const next = [...flexibleRows];
-                      next[idx] = { ...next[idx], dueDate: e.target.value };
-                      setFlexibleRows(next);
-                    }}
-                    className={`col-span-5 ${inputClass}`}
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={row.amount}
-                    onChange={(e) => {
-                      const next = [...flexibleRows];
-                      next[idx] = { ...next[idx], amount: e.target.value };
-                      setFlexibleRows(next);
-                    }}
-                    className={`col-span-5 ${inputClass} tabular-nums`}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {planType === 'Fixed' && previewSchedule.length > 0 && (
+        {/* Monthly Schedule Preview */}
+        {schedulePreview && schedulePreview.installments.length > 0 && (
           <div className="rounded-xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] p-3">
-            <p className="text-xs font-semibold text-[#747B8A] mb-2">
-              Generated Schedule Preview ({previewSchedule.length} installments)
-            </p>
-            <div className="max-h-36 overflow-y-auto divide-y divide-[#E7EAF0] dark:divide-[#30343D] text-xs">
-              {previewSchedule.map((item, idx) => (
-                <div key={`${item.id || 'prev'}-${idx}`} className="py-1.5 flex items-center justify-between tabular-nums">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs font-semibold text-[#747B8A]">
+                Monthly Schedule Preview ({schedulePreview.installments.length} installments)
+              </p>
+              <span className="text-[11px] font-medium text-[#16A34A]">0% Interest</span>
+            </div>
+            <div className="max-h-40 overflow-y-auto divide-y divide-[#E7EAF0] dark:divide-[#30343D] text-xs">
+              {schedulePreview.installments.map((item, idx) => (
+                <div
+                  key={`${item.id || 'prev'}-${idx}`}
+                  className="py-1.5 flex items-center justify-between tabular-nums"
+                >
                   <span className="text-[#747B8A]">
-                    #{item.installmentNumber} · {item.dueDate}
+                    #{item.installmentNumber} ·{' '}
+                    {formatDateDisplay(item.dueDate, dataset.settings.dateFormat)}
                   </span>
                   <span className="font-semibold text-[#171A22] dark:text-[#F8FAFC]">
-                    {formatCurrency(item.scheduledAmount, item.currency)}
+                    {formatCurrency(item.scheduledAmount, item.currency, numFmt)}
                   </span>
                 </div>
               ))}

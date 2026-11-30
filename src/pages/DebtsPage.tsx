@@ -79,7 +79,7 @@ export const DebtsPage: React.FC = () => {
   };
 
   const inputClass =
-    'w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30';
+    'w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30';
 
   return (
     <div className="space-y-6">
@@ -220,46 +220,46 @@ export const DebtsPage: React.FC = () => {
           </div>
         }
       >
-        <form id="debt-form" onSubmit={handleSave} className="space-y-4">
+        <form id="debt-form" onSubmit={handleSave} className="space-y-4 min-w-0 max-w-full">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Creditor *</label>
               <input type="text" required value={creditor} onChange={(e) => setCreditor(e.target.value)} className={inputClass} />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Description *</label>
               <input type="text" required value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} />
             </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Original Amount *</label>
               <input type="number" step="0.01" min="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputClass} tabular-nums`} />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Amount Paid</label>
               <input type="number" step="0.01" min="0" value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} className={`${inputClass} tabular-nums`} />
             </div>
-            <div>
+            <div className="col-span-2 sm:col-span-1 min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Currency</label>
               <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={inputClass}>
                 {dataset.lists.currencies.map((c, idx) => <option key={`${c}-${idx}`} value={c}>{c}</option>)}
               </select>
             </div>
-            <div>
+            <div className="col-span-2 sm:col-span-1 min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Date *</label>
               <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} />
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-medium text-[#747B8A] mb-1">Notes</label>
             <textarea
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+              className="w-full min-w-0 max-w-full rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
             />
           </div>
 

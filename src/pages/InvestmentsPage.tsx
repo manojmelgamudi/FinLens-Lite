@@ -106,7 +106,7 @@ export const InvestmentsPage: React.FC = () => {
   };
 
   const inputClass =
-    'w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30';
+    'w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30';
 
   return (
     <div className="space-y-6">
@@ -295,13 +295,13 @@ export const InvestmentsPage: React.FC = () => {
           </div>
         }
       >
-        <form id="inv-form" onSubmit={handleSave} className="space-y-4">
+        <form id="inv-form" onSubmit={handleSave} className="space-y-4 min-w-0 max-w-full">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Investment Name *</label>
               <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Category</label>
               <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>
                 {dataset.lists.investmentCategories.map((c, idx) => (
@@ -312,28 +312,28 @@ export const InvestmentsPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Amount Invested *</label>
               <input type="number" step="0.01" min="0.01" required value={amountInvested} onChange={(e) => setAmountInvested(e.target.value)} className={`${inputClass} tabular-nums`} />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Currency</label>
               <select value={currency} onChange={(e) => { setCurrency(e.target.value); setCurrentValueCurrency(e.target.value); }} className={inputClass}>
                 {dataset.lists.currencies.map((c, idx) => <option key={`${c}-${idx}`} value={c}>{c}</option>)}
               </select>
             </div>
-            <div className="col-span-2 sm:col-span-1">
+            <div className="col-span-2 sm:col-span-1 min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Date *</label>
               <input type="date" required value={investmentDate} onChange={(e) => setInvestmentDate(e.target.value)} className={inputClass} />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Current Value (Optional)</label>
               <input type="number" step="0.01" min="0" value={currentValue} onChange={(e) => setCurrentValue(e.target.value)} placeholder="Leave blank if unvalued" className={`${inputClass} tabular-nums`} />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-[#747B8A] mb-1">Valuation Currency</label>
               <select value={currentValueCurrency} onChange={(e) => setCurrentValueCurrency(e.target.value)} className={inputClass}>
                 {dataset.lists.currencies.map((c, idx) => <option key={`${c}-${idx}`} value={c}>{c}</option>)}
@@ -341,13 +341,13 @@ export const InvestmentsPage: React.FC = () => {
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-medium text-[#747B8A] mb-1">Notes</label>
             <textarea
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+              className="w-full min-w-0 max-w-full rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
             />
           </div>
 

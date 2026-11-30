@@ -123,7 +123,7 @@ export const PeoplePage: React.FC<PeoplePageProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name or relationship..."
-            className="w-full rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-10 pr-4 py-2.5 text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+            className="w-full rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-10 pr-4 py-2.5 text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
           />
         </div>
 
@@ -132,7 +132,7 @@ export const PeoplePage: React.FC<PeoplePageProps> = ({
             aria-label="Sort people"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as PeopleSort)}
-            className="no-auto-chevron w-full sm:w-auto appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-sm font-medium text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
+            className="no-auto-chevron w-full sm:w-auto appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-base sm:text-sm font-medium text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
           >
             <option value="outstanding_desc">Highest Outstanding</option>
             <option value="name_asc">Name (A–Z)</option>

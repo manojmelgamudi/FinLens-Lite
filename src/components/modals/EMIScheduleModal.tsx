@@ -69,9 +69,11 @@ export const EMIScheduleModal: React.FC<EMIScheduleModalProps> = ({
 
   const statusColor: Record<string, string> = {
     Paid: 'text-[#16A34A]',
+    Partial: 'text-[#F59E0B]',
     'Partially Paid': 'text-[#F59E0B]',
     Overdue: 'text-[#DC2626]',
-    Pending: 'text-[#3B82F6]',
+    Pending: 'text-[#1677FF]',
+    Upcoming: 'text-[#747B8A]',
     Skipped: 'text-[#747B8A]',
     Rescheduled: 'text-[#747B8A]',
   };
@@ -81,7 +83,7 @@ export const EMIScheduleModal: React.FC<EMIScheduleModalProps> = ({
       open={open}
       onClose={onClose}
       title={getEMIPlanDisplayName(plan, dataset.transactions, dataset.emiSchedule)}
-      subtitle={`${plan.personName} · ${plan.planType} · ${plan.frequency} · Status: ${plan.status}`}
+      subtitle={`${plan.personName || 'Personal Expense'} · Custom EMI · Status: ${plan.status}`}
       maxWidthClass="sm:max-w-2xl"
     >
       {/* Plan Controls */}
@@ -175,12 +177,12 @@ export const EMIScheduleModal: React.FC<EMIScheduleModalProps> = ({
               </div>
 
               {isEditing && (
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 min-w-0">
                   <input
                     type="date"
                     value={editDate}
                     onChange={(e) => setEditDate(e.target.value)}
-                    className="rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+                    className="w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3 py-1.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
                   />
                   <input
                     type="number"
@@ -188,12 +190,12 @@ export const EMIScheduleModal: React.FC<EMIScheduleModalProps> = ({
                     min={inst.paidAmount}
                     value={editAmount}
                     onChange={(e) => setEditAmount(e.target.value)}
-                    className="rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3 py-1.5 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+                    className="w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3 py-1.5 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
                   />
                   <select
                     value={editStatus}
                     onChange={(e) => setEditStatus(e.target.value as EMIInstallment['status'])}
-                    className="rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+                    className="w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3 py-1.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
                   >
                     <option value="Pending">Pending</option>
                     <option value="Rescheduled">Rescheduled</option>
@@ -203,7 +205,7 @@ export const EMIScheduleModal: React.FC<EMIScheduleModalProps> = ({
                     type="button"
                     disabled={saving}
                     onClick={() => saveEdit(inst)}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#1677FF] text-white text-xs font-semibold px-3 py-1.5"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#1677FF] text-white text-xs font-semibold px-3 py-2 sm:py-1.5"
                   >
                     <Check className="w-3.5 h-3.5" />
                     Save

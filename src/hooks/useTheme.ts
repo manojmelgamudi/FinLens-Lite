@@ -18,11 +18,17 @@ export function useTheme() {
       const root = document.documentElement;
       const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const useDark = mode === 'dark' || (mode === 'system' && prefersDark);
+      const surfaceBg = useDark ? '#101216' : '#F7F8FA';
       root.classList.toggle('dark', useDark);
+      root.style.colorScheme = useDark ? 'dark' : 'light';
+      root.style.backgroundColor = surfaceBg;
+      if (document.body) {
+        document.body.style.backgroundColor = surfaceBg;
+      }
 
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.setAttribute('content', useDark ? '#101216' : '#1677FF');
+        metaTheme.setAttribute('content', surfaceBg);
       }
     };
 

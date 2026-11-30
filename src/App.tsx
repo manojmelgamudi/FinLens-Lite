@@ -5,7 +5,7 @@ import { FinanceProvider, useFinance } from './context/FinanceContext';
 import { useTheme } from './hooks/useTheme';
 import { EMIInstallment, EMIPlan, Person, Transaction } from './types/finance';
 import { PinScreen } from './components/auth/PinScreen';
-import { BrandName } from './components/common/BrandLogo';
+import { BrandLogo, BrandName } from './components/common/BrandLogo';
 import { AppShell, NavSection } from './components/layout/AppShell';
 import { GlobalSearchModal, SearchNavTarget } from './components/common/GlobalSearchModal';
 import { PersonFormModal } from './components/modals/PersonFormModal';
@@ -52,10 +52,12 @@ const MainAppContent: React.FC = () => {
 
   const [paymentInstallment, setPaymentInstallment] = useState<EMIInstallment | null>(null);
   const [schedulePlan, setSchedulePlan] = useState<EMIPlan | null>(null);
+  const [selectedEmiPlanId, setSelectedEmiPlanId] = useState<string | null>(null);
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-2 bg-[#F7F8FA] dark:bg-[#101216] text-xs text-[#747B8A]">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#F7F8FA] dark:bg-[#101216] text-xs text-[#747B8A]">
+        <BrandLogo size={56} />
         <BrandName size="lg" />
         <span>Initializing...</span>
       </div>
@@ -72,6 +74,9 @@ const MainAppContent: React.FC = () => {
     if (next !== 'people') {
       setSelectedPersonId(null);
     }
+    if (next !== 'emi') {
+      setSelectedEmiPlanId(null);
+    }
   };
 
   const handleSearchNavigate = (target: SearchNavTarget) => {
@@ -84,6 +89,7 @@ const MainAppContent: React.FC = () => {
     } else if (target.page === 'emi') {
       setSection('emi');
       setSelectedPersonId(null);
+      setSelectedEmiPlanId(target.highlightPlanId || null);
     } else if (target.page === 'investments') {
       setSection('investments');
     } else if (target.page === 'debts') {
@@ -185,7 +191,11 @@ const MainAppContent: React.FC = () => {
                   onAddTransaction={(pid) => openAddTransaction(pid)}
                   onEditTransaction={openEditTransaction}
                   onAddEMIPlan={(pid) => openNewEMIPlan(pid)}
-                  onViewEMISchedule={(plan) => setSchedulePlan(plan)}
+                  onViewEMISchedule={(plan) => {
+                    setSelectedEmiPlanId(plan.id);
+                    setSection('emi');
+                    setSelectedPersonId(null);
+                  }}
                 />
               )}
 
@@ -204,7 +214,8 @@ const MainAppContent: React.FC = () => {
                 <EMITrackerPage
                   onCreatePlan={() => openNewEMIPlan()}
                   onPayInstallment={(inst) => setPaymentInstallment(inst)}
-                  onViewSchedule={(plan) => setSchedulePlan(plan)}
+                  selectedPlanId={selectedEmiPlanId}
+                  onSelectPlan={(pid) => setSelectedEmiPlanId(pid)}
                 />
               )}
 

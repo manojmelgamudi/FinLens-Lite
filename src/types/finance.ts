@@ -3,6 +3,7 @@ export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP' | 'AED' | string;
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type TransactionType =
+  | 'Expense'
   | 'Lending'
   | 'Repayment'
   | 'Interest Earned'
@@ -14,17 +15,23 @@ export type TransactionMode = 'One-time' | 'EMI';
 
 export type TransactionStatus = 'Active' | 'Reversed' | 'Archived';
 
-export type EMIFrequency = 'Monthly' | 'Weekly' | 'Biweekly' | 'Quarterly' | 'Custom';
+export type EMIFrequency = 'Monthly';
 
 export type EMIPlanType = 'Fixed' | 'Flexible';
+
+export type EMICalculationMethod = 'fixed_count' | 'fixed_monthly';
+
+export type EMIPlanCategory = 'Expense' | 'Lending';
 
 export type EMIPlanStatus = 'Active' | 'Paused' | 'Completed' | 'Cancelled';
 
 export type EMIInstallmentStatus =
+  | 'Upcoming'
   | 'Pending'
+  | 'Partial'
   | 'Paid'
-  | 'Partially Paid'
   | 'Overdue'
+  | 'Partially Paid'
   | 'Skipped'
   | 'Rescheduled';
 
@@ -91,18 +98,19 @@ export interface EMIPlan {
   personName: string;
   planName: string;
   planType: EMIPlanType;
-  totalPrincipal: number;
-  installmentAmount: number;
+  calculationMethod?: EMICalculationMethod;
+  planCategory?: EMIPlanCategory;
+  sourceTransactionId?: string;
+  totalPrincipal: number; // Original purchase amount (zero interest, zero fee)
+  installmentAmount: number; // Monthly installment amount
   currency: CurrencyCode;
-  frequency: EMIFrequency;
+  frequency: EMIFrequency | string;
   customIntervalDays?: number;
   startDate: string;
   firstDueDate: string;
   dueDay: number;
   numberOfInstallments: number;
   endDate: string;
-  interestRateOrAmount: number;
-  processingFee: number;
   status: EMIPlanStatus;
   notes: string;
   customFields: Record<string, string | number | boolean>;
@@ -124,6 +132,8 @@ export interface EMIInstallment {
   status: EMIInstallmentStatus;
   linkedTransactionIds: string[];
   paidDate?: string;
+  paymentMethod?: string;
+  referenceNumber?: string;
   notes: string;
   customFields: Record<string, string | number | boolean>;
   createdAt: string;
