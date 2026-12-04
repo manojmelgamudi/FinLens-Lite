@@ -1,18 +1,26 @@
 import express from 'express';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
-import { createApiApp } from './server/apiApp';
+import { fileURLToPath } from 'url';
+import { createApiApp } from './server/apiApp.ts';
 
 const PORT = Number(process.env.PORT || 3000);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function bootstrapServer() {
   const app = createApiApp();
   const httpServer = http.createServer(app);
+  const distDir = path.resolve(__dirname, 'dist');
+  const distIndex = path.join(distDir, 'index.html');
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'development' && fs.existsSync(distIndex));
 
   // ---------------------------------------------------------------------------
   // VITE DEV MIDDLEWARE OR PRODUCTION STATIC ASSETS
   // ---------------------------------------------------------------------------
-  if (process.env.NODE_ENV !== 'production') {
+  if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
@@ -25,10 +33,9 @@ async function bootstrapServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.sendFile(distIndex);
     });
   }
 
@@ -37,4 +44,7 @@ async function bootstrapServer() {
   });
 }
 
-bootstrapServer();
+bootstrapServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
