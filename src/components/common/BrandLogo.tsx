@@ -8,7 +8,7 @@ interface BrandLogoProps {
 export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 40, className = '' }) => {
   return (
     <img
-      src="/finlens-icon.png"
+      src="./finlens-icon.png"
       alt="FinLens"
       width={size}
       height={size}
