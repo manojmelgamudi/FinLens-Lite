@@ -13,12 +13,12 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['finlens-icon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['finlens-icon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'sw-notifications.js'],
         manifest: {
           id: './',
           name: 'FinLens',
           short_name: 'FinLens',
-          description: 'Finance, Clearly. Personal lending, EMI tracker, investments, and debt manager backed by Google Sheets.',
+          description: 'Finance, Clearly. Personal lending, EMI tracker, investments, and debt manager stored locally on your device.',
           theme_color: '#1677FF',
           background_color: '#F7F8FA',
           display: 'standalone',
@@ -46,6 +46,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['./sw-notifications.js'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: 'index.html',

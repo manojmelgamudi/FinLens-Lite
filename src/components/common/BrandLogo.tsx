@@ -13,7 +13,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 40, className = '' 
       width={size}
       height={size}
       style={{ width: size, height: size }}
-      className={`block shrink-0 object-contain select-none ${className}`}
+      className={`block shrink-0 object-cover rounded-[22.5%] select-none ${className}`}
       draggable={false}
     />
   );
@@ -25,9 +25,9 @@ interface BrandNameProps {
 }
 
 const BRAND_SIZE_CLASSES: Record<NonNullable<BrandNameProps['size']>, string> = {
-  sm: 'text-sm',
-  md: 'text-base sm:text-lg',
-  lg: 'text-lg',
+  sm: 'text-[15px]',
+  md: 'text-[17px] sm:text-lg',
+  lg: 'text-xl',
   xl: 'text-2xl',
 };
 
@@ -36,7 +36,7 @@ export const BrandName: React.FC<BrandNameProps> = ({ size = 'md', className = '
   return (
     <span className={`inline-flex items-baseline leading-none select-none ${className}`}>
       <span
-        className={`${finClass} font-bold tracking-tight bg-gradient-to-r from-[#1677FF] via-[#06B6D4] to-[#10B981] bg-clip-text text-transparent`}
+        className={`${finClass} font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]`}
       >
         FinLens
       </span>

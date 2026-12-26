@@ -1,16 +1,32 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, CalendarDays, ChartNoAxesCombined, Landmark, Search, Users, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  ChartNoAxesCombined,
+  HandCoins,
+  Landmark,
+  Search,
+  Users,
+  X,
+} from 'lucide-react';
 import { useFinance } from '../../context/FinanceContext';
 import {
   formatCurrency,
-  getEMIPlanDisplayName,
   getTransactionDisplayTitle,
 } from '../../utils/calculations';
+import {
+  getLendingModulePersonIds,
+  isLendingModulePerson,
+  isLendingModuleTransaction,
+} from '../../utils/lending';
 
 export type SearchNavTarget =
   | { page: 'person'; personId: string }
+  | { page: 'agreement'; agreementId: string; personId: string }
   | { page: 'transactions'; highlightId?: string }
-  | { page: 'emi'; highlightPlanId?: string }
+  | { page: 'lending' }
   | { page: 'investments' }
   | { page: 'debts' };
 
@@ -60,7 +76,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       target: SearchNavTarget;
     }[] = [];
 
+    const lendingPersonIds = getLendingModulePersonIds(dataset.people);
+
     for (const p of dataset.people) {
+      if (isLendingModulePerson(p)) continue;
       if (`${p.id} ${p.name} ${p.relationship} ${p.notes}`.toLowerCase().includes(debounced)) {
         hits.push({
           id: `p-${p.id}`,
@@ -68,6 +87,47 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           title: p.name,
           subtitle: p.relationship ? `${p.relationship} · ${p.defaultCurrency}` : p.defaultCurrency,
           target: { page: 'person', personId: p.id },
+        });
+      }
+    }
+
+    for (const ag of dataset.peopleAgreements || []) {
+      if (
+        `${ag.id} ${ag.title} ${ag.personName} ${ag.direction} ${ag.repaymentType} ${ag.principalAmount} ${ag.notes}`
+          .toLowerCase()
+          .includes(debounced)
+      ) {
+        hits.push({
+          id: `ag-${ag.id}`,
+          kind: ag.direction === 'Borrowing' ? 'Borrowing' : 'Lending',
+          title: ag.title,
+          subtitle: `${ag.personName} · ${ag.repaymentType}${ag.status === 'Archived' ? ' · Archived' : ''}`,
+          meta: ag.transactionDate || undefined,
+          amountLabel: formatCurrency(ag.principalAmount, ag.currency),
+          target: { page: 'agreement', agreementId: ag.id, personId: ag.personId },
+        });
+      }
+    }
+
+    for (const rep of dataset.peopleRepayments || []) {
+      if (
+        `${rep.id} ${rep.personName} ${rep.referenceNumber} ${rep.paymentMethod} ${rep.totalAmount} ${rep.notes}`
+          .toLowerCase()
+          .includes(debounced)
+      ) {
+        const parent = (dataset.peopleAgreements || []).find((a) => a.id === rep.agreementId);
+        hits.push({
+          id: `rep-${rep.id}`,
+          kind: 'Repayment',
+          title: `${rep.personName}${parent ? ` · ${parent.title}` : ''}`,
+          subtitle: `${rep.paymentMethod || 'Payment'}${rep.referenceNumber ? ` · Ref ${rep.referenceNumber}` : ''}`,
+          meta: rep.paymentDate || undefined,
+          amountLabel: formatCurrency(rep.totalAmount, rep.currency),
+          target: {
+            page: 'agreement',
+            agreementId: rep.agreementId,
+            personId: rep.personId,
+          },
         });
       }
     }
@@ -80,58 +140,36 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         dataset.transactions
       );
       if (
-        `${t.id} ${t.personName} ${t.description} ${txTitle} ${t.amount} ${t.date} ${t.category} ${t.paymentMethod} ${t.referenceNumber} ${t.notes}`
+        `${t.id} ${t.personName} ${t.description} ${txTitle} ${t.amount} ${t.date} ${t.paymentMethod} ${t.referenceNumber} ${t.notes}`
           .toLowerCase()
           .includes(debounced)
       ) {
+        const isLendingModule = isLendingModuleTransaction(t, lendingPersonIds);
         hits.push({
           id: `t-${t.id}`,
-          kind: t.emiInstallmentId ? 'EMI Payment' : t.transactionType === 'Expense' ? 'Expense' : 'Transaction',
+          kind: isLendingModule
+            ? t.transactionType === 'Interest Earned'
+              ? 'Lending Interest'
+              : 'Lending'
+            : t.transactionType === 'Expense'
+            ? 'Expense'
+            : 'Transaction',
           title: t.personName || txTitle,
           subtitle: txTitle,
           meta: t.date || 'Opening Balance',
           amountLabel: formatCurrency(t.amount, t.currency),
-          target: { page: 'transactions', highlightId: t.id },
-        });
-      }
-    }
-
-    for (const e of dataset.emiPlans) {
-      const planTitle = getEMIPlanDisplayName(e, dataset.transactions, dataset.emiSchedule);
-      if (`${e.id} ${e.planName} ${planTitle} ${e.personName} ${e.totalPrincipal} ${e.notes}`.toLowerCase().includes(debounced)) {
-        hits.push({
-          id: `e-${e.id}`,
-          kind: 'Custom EMI',
-          title: planTitle,
-          subtitle: `${e.personName || 'Personal Expense'} · ${e.numberOfInstallments} months`,
-          amountLabel: formatCurrency(e.totalPrincipal, e.currency),
-          target: { page: 'emi', highlightPlanId: e.id },
-        });
-      }
-    }
-
-    for (const i of dataset.emiSchedule) {
-      if (`${i.id} ${i.personName} ${i.dueDate} ${i.scheduledAmount} ${i.referenceNumber || ''} ${i.notes}`.toLowerCase().includes(debounced)) {
-        const displayStatus = i.status === 'Partially Paid' ? 'Partial' : i.status;
-        hits.push({
-          id: `i-${i.id}`,
-          kind: 'Installment',
-          title: i.personName || 'Custom EMI',
-          subtitle: `Installment #${i.installmentNumber} · ${displayStatus}`,
-          meta: `Due ${i.dueDate}`,
-          amountLabel: formatCurrency(i.scheduledAmount, i.currency),
-          target: { page: 'emi', highlightPlanId: i.emiPlanId },
+          target: isLendingModule ? { page: 'lending' } : { page: 'transactions', highlightId: t.id },
         });
       }
     }
 
     for (const inv of dataset.investments) {
-      if (`${inv.id} ${inv.name} ${inv.category} ${inv.amountInvested}`.toLowerCase().includes(debounced)) {
+      if (`${inv.id} ${inv.name} ${inv.amountInvested}`.toLowerCase().includes(debounced)) {
         hits.push({
           id: `inv-${inv.id}`,
           kind: 'Investment',
           title: inv.name,
-          subtitle: inv.category,
+          subtitle: inv.investmentDate || inv.status,
           amountLabel: formatCurrency(inv.amountInvested, inv.currency),
           target: { page: 'investments' },
         });
@@ -159,55 +197,66 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const iconForKind = (kind: string) => {
     switch (kind) {
       case 'Person':
-        return <Users className="w-4 h-4 text-[#1677FF]" />;
+        return <Users className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />;
+      case 'Lending':
+        return <ArrowUpRight className="w-4 h-4 text-[#34C759]" />;
+      case 'Borrowing':
+        return <ArrowDownLeft className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A]" />;
+      case 'Repayment':
+        return <ArrowDownLeft className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />;
       case 'Transaction':
-        return <ArrowLeftRight className="w-4 h-4 text-[#3B82F6]" />;
+        return <ArrowLeftRight className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />;
       case 'Investment':
-        return <ChartNoAxesCombined className="w-4 h-4 text-[#16A34A]" />;
+        return <ChartNoAxesCombined className="w-4 h-4 text-[#34C759]" />;
       case 'Debt':
-        return <Landmark className="w-4 h-4 text-[#DC2626]" />;
+        return <Landmark className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A]" />;
+      case 'Lending Interest':
+        return <HandCoins className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />;
       default:
-        return <CalendarDays className="w-4 h-4 text-[#38BDF8]" />;
+        return <ArrowLeftRight className="w-4 h-4 text-[#30B0C7]" />;
     }
   };
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 backdrop-blur-xs pt-14 sm:pt-20 px-4"
+      className="fixed inset-0 z-50 flex items-start justify-center lg-backdrop pt-14 sm:pt-24 px-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-[24px] lg-floating border overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-[#E7EAF0] dark:border-[#30343D]">
-          <Search className="w-5 h-5 text-[#747B8A] shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#E5E5EA]/80 dark:border-[#38383A]/80">
+          <Search className="w-[18px] h-[18px] text-[#86868B] dark:text-[#8E8E93] shrink-0" />
           <input
             autoFocus
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search people, Amount, Transactions"
-            className="w-full bg-transparent text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none"
+            placeholder="Search people, amount, transactions"
+            className="w-full bg-transparent text-base sm:text-[15px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#8E8E93] focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#747B8A] hover:bg-slate-100 dark:hover:bg-[#232730]"
+            className="h-7 w-7 rounded-full lg-well border flex items-center justify-center text-[#6E6E73] dark:text-[#98989D] hover:bg-black/[0.05] dark:hover:bg-white/[0.1] transition shrink-0"
+            aria-label="Close search"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        <div className="max-h-96 overflow-y-auto divide-y divide-[#E7EAF0]/80 dark:divide-[#30343D]/80">
+        <div className="max-h-96 overflow-y-auto divide-y divide-[#E5E5EA]/80 dark:divide-[#38383A]/80">
           {!debounced && (
-            <p className="px-4 py-8 text-center text-xs text-[#747B8A]">
-              Search people, Amount, Transactions.
+            <p className="px-4 py-10 text-center text-[13px] text-[#86868B] dark:text-[#8E8E93]">
+              Search people, amount, or transactions.
             </p>
           )}
           {debounced && results.length === 0 && (
-            <p className="px-4 py-8 text-center text-xs text-[#747B8A]">
-              No matching records found for "{debounced}".
+            <p className="px-4 py-10 text-center text-[13px] text-[#86868B] dark:text-[#8E8E93]">
+              No matching records found for “{debounced}”.
             </p>
           )}
           {results.map((item, idx) => (
@@ -218,26 +267,26 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 onNavigate(item.target);
                 onClose();
               }}
-              className="w-full flex items-center justify-between gap-6 px-5 py-4 text-left hover:bg-[#F7F8FA] dark:hover:bg-[#101216] transition"
+              className="w-full flex items-center justify-between gap-4 px-4 py-3.5 text-left hover:bg-[#F5F5F7] dark:hover:bg-[#2C2C2E]/70 transition"
             >
-              <div className="flex items-center gap-4 min-w-0">
-                <div className="h-10 w-10 rounded-2xl bg-[#F7F8FA] dark:bg-[#101216] flex items-center justify-center shrink-0">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-9 w-9 rounded-full lg-well border flex items-center justify-center shrink-0">
                   {iconForKind(item.kind)}
                 </div>
-                <div className="min-w-0 space-y-1">
-                  <p className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] truncate">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-[14px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
                     {item.title}
                   </p>
-                  <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF] truncate">
+                  <p className="text-[12px] text-[#6E6E73] dark:text-[#98989D] truncate">
                     {item.subtitle}
                   </p>
-                  <p className="text-[11px] font-medium text-[#747B8A]/90 dark:text-[#9CA3AF]/80">
+                  <p className="text-[11px] text-[#86868B] dark:text-[#8E8E93]">
                     {item.meta ? `${item.kind} · ${item.meta}` : item.kind}
                   </p>
                 </div>
               </div>
               {item.amountLabel && (
-                <span className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] tabular-nums shrink-0 pl-2">
+                <span className="text-[14px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums shrink-0 pl-2">
                   {item.amountLabel}
                 </span>
               )}
@@ -245,6 +294,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -1,84 +1,203 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   ArrowDownLeft,
   ArrowUpRight,
-  ChevronDown,
+  ChartNoAxesCombined,
   Edit3,
+  Landmark,
   MoreVertical,
   Plus,
+  Repeat,
   RotateCcw,
-  Search,
+  SlidersHorizontal,
   Sparkles,
   TrendingUp,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { Transaction } from '../types/finance';
 import {
-  computeExpenseSummary,
   convertCurrency,
   formatCurrency,
   formatDateDisplay,
   getTransactionDisplayTitle,
-  isFinancedEMIPurchaseTransaction,
+  roundCurrency,
 } from '../utils/calculations';
+import { isLendingModulePerson } from '../utils/lending';
+import { EXPENSES_UPDATED_EVENT } from '../utils/expenseTracker';
+import {
+  buildUnifiedTransactions,
+  UnifiedRowVisualKind,
+  UnifiedTransactionRow,
+} from '../utils/unifiedTransactions';
 import { BottomSheet } from '../components/common/BottomSheet';
 
 interface TransactionsPageProps {
   onAddTransaction: () => void;
   onEditTransaction: (tx: Transaction) => void;
   onSelectPerson: (personId: string) => void;
+  onPreviewTransaction: (row: UnifiedTransactionRow) => void;
 }
 
 export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   onAddTransaction,
   onEditTransaction,
-  onSelectPerson,
+  onPreviewTransaction,
 }) => {
   const { dataset, displayCurrency, performSyncAction } = useFinance();
-  const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
-  const [modeFilter, setModeFilter] = useState('all');
   const [personFilter, setPersonFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('Active');
-  const [confirmTx, setConfirmTx] = useState<{ tx: Transaction; action: 'reverseTransaction' | 'archiveTransaction' } | null>(null);
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [confirmTx, setConfirmTx] = useState<{
+    tx: Transaction;
+    action: 'reverseTransaction' | 'archiveTransaction';
+  } | null>(null);
   const [openMenuTxId, setOpenMenuTxId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const expenseSummary = useMemo(
-    () =>
-      computeExpenseSummary(dataset.transactions, displayCurrency, (amt, from, to) =>
-        convertCurrency(amt, from, to, dataset.settings.exchangeRatesToINR)
-      ),
-    [dataset.transactions, displayCurrency, dataset.settings.exchangeRatesToINR]
-  );
+  const activeFilterCount =
+    (personFilter !== 'all' ? 1 : 0) +
+    (typeFilter !== 'all' ? 1 : 0) +
+    (statusFilter !== 'Active' ? 1 : 0);
+
+  const resetFilters = () => {
+    setPersonFilter('all');
+    setTypeFilter('all');
+    setStatusFilter('Active');
+  };
+
+  const totalExpensesPaid = useMemo(() => {
+    const rates = dataset.settings.exchangeRatesToINR;
+    let total = 0;
+    for (const t of dataset.transactions) {
+      if (t.status !== 'Active' || t.transactionType !== 'Expense') continue;
+      total += convertCurrency(t.amount, t.currency, displayCurrency, rates);
+    }
+    return roundCurrency(total);
+  }, [dataset.transactions, displayCurrency, dataset.settings.exchangeRatesToINR]);
 
   const hasAnyExpenses = useMemo(
     () => dataset.transactions.some((t) => t.status === 'Active' && t.transactionType === 'Expense'),
     [dataset.transactions]
   );
 
+  const numFmt = dataset.settings.numberFormat;
+  const dateFmt = dataset.settings.dateFormat;
+
+  const rowVisual = (kind: UnifiedRowVisualKind) => {
+    switch (kind) {
+      case 'Expense':
+      case 'AgreementBorrowing':
+      case 'Debt':
+        return {
+          icon:
+            kind === 'Debt' ? (
+              <Landmark className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A]" />
+            ) : kind === 'AgreementBorrowing' ? (
+              <ArrowDownLeft className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A]" />
+            ) : (
+              <ArrowUpRight className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A]" />
+            ),
+          bg: 'bg-[#FF3B30]/10 dark:bg-[#FF453A]/15',
+          color: 'text-[#FF3B30] dark:text-[#FF453A]',
+        };
+      case 'Recurring':
+        return {
+          icon: <Repeat className="w-4 h-4 text-[#AF52DE] dark:text-[#BF5AF2]" />,
+          bg: 'bg-[#AF52DE]/10 dark:bg-[#BF5AF2]/15',
+          color: 'text-[#FF3B30] dark:text-[#FF453A]',
+        };
+      case 'Lending':
+        return {
+          icon: <ArrowUpRight className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />,
+          bg: 'bg-[#007AFF]/10 dark:bg-[#0A84FF]/15',
+          color: 'text-[#1D1D1F] dark:text-[#F5F5F7]',
+        };
+      case 'Borrowing':
+        return {
+          icon: <ArrowDownLeft className="w-4 h-4 text-[#FF9F0A]" />,
+          bg: 'bg-[#FF9F0A]/12 dark:bg-[#FF9F0A]/15',
+          color: 'text-[#FF9F0A]',
+        };
+      case 'AgreementLending':
+        return {
+          icon: <ArrowUpRight className="w-4 h-4 text-[#34C759] dark:text-[#30D158]" />,
+          bg: 'bg-[#34C759]/10 dark:bg-[#30D158]/15',
+          color: 'text-[#34C759] dark:text-[#30D158]',
+        };
+      case 'Repayment':
+      case 'Income':
+        return {
+          icon: <ArrowDownLeft className="w-4 h-4 text-[#34C759] dark:text-[#30D158]" />,
+          bg: 'bg-[#34C759]/10 dark:bg-[#30D158]/15',
+          color: 'text-[#34C759] dark:text-[#30D158]',
+        };
+      case 'Interest Earned':
+        return {
+          icon: <TrendingUp className="w-4 h-4 text-[#30B0C7] dark:text-[#64D2FF]" />,
+          bg: 'bg-[#30B0C7]/12 dark:bg-[#64D2FF]/15',
+          color: 'text-[#007AFF] dark:text-[#0A84FF]',
+        };
+      case 'Investment':
+        return {
+          icon: <ChartNoAxesCombined className="w-4 h-4 text-[#5856D6] dark:text-[#5E5CE6]" />,
+          bg: 'bg-[#5856D6]/10 dark:bg-[#5E5CE6]/15',
+          color: 'text-[#5856D6] dark:text-[#5E5CE6]',
+        };
+      default:
+        return {
+          icon: <Sparkles className="w-4 h-4 text-[#FF9F0A]" />,
+          bg: 'bg-[#FF9F0A]/12 dark:bg-[#FF9F0A]/15',
+          color: 'text-[#FF9F0A]',
+        };
+    }
+  };
+
+  const [expenseTick, setExpenseTick] = useState(0);
+  useEffect(() => {
+    const sync = () => setExpenseTick((t) => t + 1);
+    window.addEventListener(EXPENSES_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(EXPENSES_UPDATED_EVENT, sync);
+  }, []);
+
+  const allEntries = useMemo(
+    () => buildUnifiedTransactions(dataset, dateFmt),
+    [dataset, dateFmt, expenseTick]
+  );
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return dataset.transactions
-      .filter((t) => {
-        if (statusFilter !== 'all' && t.status !== statusFilter) return false;
-        if (typeFilter !== 'all' && t.transactionType !== typeFilter) return false;
-        if (modeFilter !== 'all' && t.transactionMode !== modeFilter) return false;
-        if (personFilter === '__personal__' && t.personId) return false;
-        if (personFilter !== 'all' && personFilter !== '__personal__' && t.personId !== personFilter) return false;
-        if (
-          q &&
-          !`${t.id} ${t.personName} ${t.description} ${t.amount} ${t.notes} ${t.category} ${t.paymentMethod}`
-            .toLowerCase()
-            .includes(q)
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => (b.date || b.createdAt || '').localeCompare(a.date || a.createdAt || ''));
-  }, [dataset.transactions, search, typeFilter, modeFilter, personFilter, statusFilter]);
+    return allEntries.filter((row) => {
+      if (statusFilter !== 'all' && row.status !== statusFilter) return false;
+      if (typeFilter !== 'all' && row.filterType !== typeFilter) return false;
+      if (personFilter === '__personal__' && row.personId) return false;
+      if (personFilter !== 'all' && personFilter !== '__personal__' && row.personId !== personFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [allEntries, statusFilter, typeFilter, personFilter]);
+
+  const groupedByDate = useMemo(() => {
+    const map = new Map<string, { dateKey: string; label: string; rows: typeof filtered }>();
+    for (const row of filtered) {
+      const existing = map.get(row.dateGroupKey);
+      if (existing) {
+        existing.rows.push(row);
+      } else {
+        map.set(row.dateGroupKey, {
+          dateKey: row.dateGroupKey,
+          label: row.displayDate,
+          rows: [row],
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.dateKey === 'undated' && b.dateKey !== 'undated') return 1;
+      if (b.dateKey === 'undated' && a.dateKey !== 'undated') return -1;
+      return b.dateKey.localeCompare(a.dateKey);
+    });
+  }, [filtered]);
 
   const handleConfirmRemoval = async () => {
     if (!confirmTx) return;
@@ -86,292 +205,175 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     const ok = await performSyncAction(
       confirmTx.action,
       { id: confirmTx.tx.id },
-      `${confirmTx.action === 'reverseTransaction' ? 'Reversed' : 'Archived'} transaction ${confirmTx.tx.id}`
+      `${confirmTx.action === 'reverseTransaction' ? 'Reversed' : 'Archived'} transaction`
     );
     setBusy(false);
     if (ok) setConfirmTx(null);
   };
 
-  const numFmt = dataset.settings.numberFormat;
-
-  const txVisual = (tx: Transaction) => {
-    switch (tx.transactionType) {
-      case 'Expense': {
-        const isFinancedParent = isFinancedEMIPurchaseTransaction(tx);
-        return {
-          icon: <ArrowUpRight className={`w-4 h-4 ${isFinancedParent ? 'text-[#747B8A]' : 'text-[#DC2626]'}`} />,
-          bg: isFinancedParent ? 'bg-[#747B8A]/10' : 'bg-[#DC2626]/10',
-          sign: isFinancedParent ? '' : '−',
-          color: isFinancedParent ? 'text-[#747B8A] dark:text-[#9CA3AF]' : 'text-[#DC2626]',
-        };
-      }
-      case 'Lending':
-        return {
-          icon: <ArrowUpRight className="w-4 h-4 text-[#1677FF]" />,
-          bg: 'bg-[#1677FF]/10',
-          sign: '+',
-          color: 'text-[#171A22] dark:text-[#F8FAFC]',
-        };
-      case 'Repayment':
-        return {
-          icon: <ArrowDownLeft className="w-4 h-4 text-[#16A34A]" />,
-          bg: 'bg-[#16A34A]/10',
-          sign: '−',
-          color: 'text-[#16A34A]',
-        };
-      case 'Interest Earned':
-        return {
-          icon: <TrendingUp className="w-4 h-4 text-[#38BDF8]" />,
-          bg: 'bg-[#38BDF8]/15',
-          sign: '+',
-          color: 'text-[#1677FF]',
-        };
-      default:
-        return {
-          icon: <Sparkles className="w-4 h-4 text-[#F59E0B]" />,
-          bg: 'bg-[#F59E0B]/12',
-          sign: '',
-          color: 'text-[#F59E0B]',
-        };
-    }
-  };
+  const filterTypeOptions = useMemo(() => {
+    const set = new Set<string>([
+      'Lending',
+      'Borrowing',
+      'Repayment',
+      'Expense',
+      'Recurring',
+      'Income',
+      'Interest Earned',
+      'Interest Adjustment',
+      'Investment',
+      'Debt',
+      ...dataset.lists.transactionTypes,
+    ]);
+    return Array.from(set);
+  }, [dataset.lists.transactionTypes]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-semibold text-[#171A22] dark:text-[#F8FAFC]">
-            Transactions
-          </h2>
-          <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF]">
-            {filtered.length} records
-          </p>
-        </div>
+    <div className="space-y-4">
+      {/* Records count + Filter + Add Transaction on the same line */}
+      <div className="flex items-center justify-between gap-2.5">
+        <p className="text-[13px] font-medium text-[#86868B] dark:text-[#8E8E93] tabular-nums shrink-0">
+          {filtered.length} records
+        </p>
 
-        <button
-          type="button"
-          onClick={onAddTransaction}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-gradient px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:opacity-95 whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Transaction</span>
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="relative lg:col-span-2">
-          <Search className="w-4 h-4 text-[#747B8A] absolute left-4 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search person, description, amount..."
-            className="w-full rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-10 pr-4 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
-          />
-        </div>
-
-        <div className="relative">
-          <select
-            aria-label="Filter by person"
-            value={personFilter}
-            onChange={(e) => setPersonFilter(e.target.value)}
-            className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setFilterMenuOpen(true)}
+            aria-label="Open filters"
+            aria-expanded={filterMenuOpen}
+            className={`h-9 inline-flex items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition whitespace-nowrap active:scale-[0.98] ${
+              filterMenuOpen || activeFilterCount > 0
+                ? 'bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 border-[#007AFF]/35 dark:border-[#0A84FF]/40 text-[#007AFF] dark:text-[#0A84FF]'
+                : 'apple-btn-secondary-sm'
+            }`}
           >
-            <option value="all">All People &amp; Accounts</option>
-            <option value="__personal__">Personal Expense (Self)</option>
-            {dataset.people.map((p, idx) => (
-              <option key={`${p.id || 'p'}-${idx}`} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="w-4 h-4 text-[#747B8A] pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-        </div>
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <span>Filter</span>
+            {activeFilterCount > 0 && (
+              <span className="h-4 min-w-[16px] px-1 rounded-full bg-[#007AFF] dark:bg-[#0A84FF] text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
 
-        <div className="relative">
-          <select
-            aria-label="Filter by transaction type"
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
+          <button
+            type="button"
+            onClick={onAddTransaction}
+            className="apple-btn-primary-sm"
           >
-            <option value="all">All Types</option>
-            {dataset.lists.transactionTypes.map((t, idx) => (
-              <option key={`${t}-${idx}`} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="w-4 h-4 text-[#747B8A] pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <div className="relative">
-            <select
-              aria-label="Filter by transaction mode"
-              value={modeFilter}
-              onChange={(e) => setModeFilter(e.target.value)}
-              className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-3.5 pr-8 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
-            >
-              <option value="all">All Modes</option>
-              <option value="One-time">One-time</option>
-              <option value="EMI">EMI</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#747B8A] pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
-          </div>
-
-          <div className="relative">
-            <select
-              aria-label="Filter by transaction status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-3.5 pr-8 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
-            >
-              <option value="Active">Active</option>
-              <option value="Reversed">Reversed</option>
-              <option value="Archived">Archived</option>
-              <option value="all">All Status</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#747B8A] pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
-          </div>
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>Add Transaction</span>
+          </button>
         </div>
       </div>
 
-      {/* Expense History Summary (no double counting of financed EMI purchase + installments) */}
+      {/* Expense Summary */}
       {hasAnyExpenses && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
-            <p className="text-[11px] text-[#747B8A]">Actual Expenses Paid</p>
-            <p className="mt-1 text-lg font-semibold text-[#DC2626] tabular-nums">
-              {formatCurrency(expenseSummary.actualExpenseOutflow, displayCurrency, numFmt)}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#747B8A]">
-              One-time + paid EMI installments
-            </p>
-          </div>
-          <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
-            <p className="text-[11px] text-[#747B8A]">EMI Installments Paid</p>
-            <p className="mt-1 text-lg font-semibold text-[#1677FF] tabular-nums">
-              {formatCurrency(expenseSummary.emiInstallmentsPaid, displayCurrency, numFmt)}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#747B8A]">Included in actual expenses</p>
-          </div>
-          <div className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-4">
-            <p className="text-[11px] text-[#747B8A]">Financed EMI Purchases</p>
-            <p className="mt-1 text-lg font-semibold text-[#747B8A] dark:text-[#9CA3AF] tabular-nums">
-              {formatCurrency(expenseSummary.financedPurchasesExcluded, displayCurrency, numFmt)}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#747B8A]">Excluded to prevent double-counting</p>
-          </div>
+        <div className="apple-card-sm p-4 sm:p-5">
+          <p className="text-[12px] font-medium text-[#86868B] dark:text-[#8E8E93]">
+            Total Expenses
+          </p>
+          <p className="mt-1 text-[22px] font-semibold tracking-tight text-[#FF3B30] dark:text-[#FF453A] tabular-nums">
+            {formatCurrency(totalExpensesPaid, displayCurrency, numFmt)}
+          </p>
         </div>
       )}
 
-      {/* Ledger List */}
-      <div className="rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-6 shadow-xs">
-        {filtered.length === 0 ? (
-          <p className="py-10 text-center text-sm text-[#747B8A]">
-            No transactions match the current filters.
-          </p>
-        ) : (
-          <div className="divide-y divide-[#E7EAF0]/80 dark:divide-[#30343D]/80">
-            {filtered.map((tx, idx) => {
-              const vis = txVisual(tx);
-              const isEMI = Boolean(tx.emiInstallmentId);
-              const isFinancedParent = isFinancedEMIPurchaseTransaction(tx);
-              const rowKey = `${tx.id || 'tx'}-${idx}`;
-              const menuOpen = openMenuTxId === rowKey;
-              const txTitle = getTransactionDisplayTitle(
-                tx,
-                dataset.emiPlans,
-                dataset.emiSchedule,
-                dataset.transactions
-              );
-              return (
-                <div
-                  key={rowKey}
-                  className="py-4 first:pt-1 last:pb-1 flex items-center justify-between gap-6"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (tx.personId) onSelectPerson(tx.personId);
-                    }}
-                    className={`flex items-center gap-4 min-w-0 flex-1 text-left ${
-                      tx.personId ? 'cursor-pointer' : 'cursor-default'
-                    }`}
-                  >
+      {/* Date-grouped Transaction List */}
+      {groupedByDate.length === 0 ? (
+        <div className="apple-card px-4 sm:px-5 py-10 text-center text-[14px] text-[#86868B] dark:text-[#8E8E93]">
+          No transactions found.
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {groupedByDate.map((group) => (
+            <section key={group.dateKey} className="space-y-2">
+              <h3 className="px-1 text-[13px] font-semibold text-[#6E6E73] dark:text-[#98989D] tabular-nums">
+                {group.label}
+              </h3>
+
+              <div className="apple-card px-4 sm:px-5 py-1 divide-y divide-[#E5E5EA]/80 dark:divide-[#38383A]/80">
+                {group.rows.map((row) => {
+                  const vis = rowVisual(row.visualKind);
+                  const menuOpen = openMenuTxId === row.rowKey;
+
+                  return (
                     <div
-                      className={`h-10 w-10 rounded-2xl ${vis.bg} flex items-center justify-center shrink-0`}
+                      key={row.rowKey}
+                      className="py-3 flex items-center justify-between gap-3"
                     >
-                      {vis.icon}
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-sm font-semibold text-[#171A22] dark:text-[#F8FAFC] truncate">
-                        {tx.personName || txTitle}
-                      </p>
-                      <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF] truncate">
-                        {txTitle}
-                        {isFinancedParent ? ' · Financed via Custom EMI' : ''}
-                      </p>
-                      <p className="text-[11px] font-medium text-[#747B8A]/90 dark:text-[#9CA3AF]/80">
-                        {tx.date ? formatDateDisplay(tx.date, dataset.settings.dateFormat) : 'Opening Balance'}
-                        {tx.paymentMethod ? ` · ${tx.paymentMethod}` : ''}
-                        {tx.referenceNumber ? ` · Ref: ${tx.referenceNumber}` : ''}
-                        {tx.status !== 'Active' ? ` · ${tx.status}` : ''}
-                      </p>
-                    </div>
-                  </button>
-
-                  <div className="flex items-center gap-2.5 shrink-0 pl-2">
-                    <span
-                      className={`text-sm font-semibold tabular-nums ${
-                        tx.status !== 'Active' ? 'line-through text-[#747B8A]' : vis.color
-                      }`}
-                    >
-                      {vis.sign}
-                      {formatCurrency(tx.amount, tx.currency, numFmt)}
-                    </span>
-
-                    {tx.status === 'Active' && (
-                      <div className="relative">
-                        <button
-                          type="button"
-                          onClick={() => setOpenMenuTxId(menuOpen ? null : rowKey)}
-                          className="p-2 rounded-xl text-[#747B8A] hover:text-[#171A22] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#101216] transition"
-                          aria-label="Transaction actions"
+                      <button
+                        type="button"
+                        onClick={() => onPreviewTransaction(row)}
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer hover:opacity-85 transition"
+                      >
+                        <div
+                          className={`h-9 w-9 rounded-full ${vis.bg} flex items-center justify-center shrink-0`}
                         >
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
+                          {vis.icon}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+                            {row.title}
+                          </p>
+                          {row.subtitle && (
+                            <p className="text-[12px] text-[#86868B] dark:text-[#8E8E93] truncate">
+                              {row.subtitle}
+                            </p>
+                          )}
+                        </div>
+                      </button>
 
-                        {menuOpen && (
-                          <>
-                            <div
-                              className="fixed inset-0 z-20"
-                              onClick={() => setOpenMenuTxId(null)}
-                              aria-hidden="true"
-                            />
-                            <div className="absolute right-0 top-full mt-1.5 w-40 rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] shadow-xl py-1.5 z-30">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuTxId(null);
-                                  onEditTransaction(tx);
-                                }}
-                                className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#171A22] dark:text-[#F8FAFC] hover:bg-[#F7F8FA] dark:hover:bg-[#232732] flex items-center gap-2.5"
-                              >
-                                <Edit3 className="w-3.5 h-3.5 text-[#747B8A]" />
-                                <span>Edit</span>
-                              </button>
-                              {!isEMI && (
-                                <>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`text-[14px] font-semibold tabular-nums ${
+                            row.status !== 'Active'
+                              ? 'line-through text-[#86868B] dark:text-[#8E8E93]'
+                              : vis.color
+                          }`}
+                        >
+                          {row.sign}
+                          {formatCurrency(row.amount, row.currency, numFmt)}
+                        </span>
+
+                        {row.rawTx && row.status === 'Active' && (
+                          <div className="relative">
+                            <button
+                              type="button"
+                              onClick={() => setOpenMenuTxId(menuOpen ? null : row.rowKey)}
+                              className="apple-btn-icon h-8 w-8"
+                              aria-label="Transaction actions"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+
+                            {menuOpen && (
+                              <>
+                                <div
+                                  className="fixed inset-0 z-20"
+                                  onClick={() => setOpenMenuTxId(null)}
+                                  aria-hidden="true"
+                                />
+                                <div className="absolute right-0 top-full mt-1.5 w-40 max-w-[calc(100vw-2rem)] rounded-[16px] lg-floating border p-1.5 z-30 space-y-0.5">
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setOpenMenuTxId(null);
-                                      setConfirmTx({ tx, action: 'reverseTransaction' });
+                                      onEditTransaction(row.rawTx!);
                                     }}
-                                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#F59E0B] hover:bg-[#F7F8FA] dark:hover:bg-[#232732] flex items-center gap-2.5"
+                                    className="w-full px-3 py-2 rounded-[10px] text-left text-[13px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-[#2C2C2E] flex items-center gap-2.5 transition"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5 text-[#6E6E73] dark:text-[#98989D]" />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuTxId(null);
+                                      setConfirmTx({ tx: row.rawTx!, action: 'reverseTransaction' });
+                                    }}
+                                    className="w-full px-3 py-2 rounded-[10px] text-left text-[13px] font-medium text-[#FF9F0A] hover:bg-[#F5F5F7] dark:hover:bg-[#2C2C2E] flex items-center gap-2.5 transition"
                                   >
                                     <RotateCcw className="w-3.5 h-3.5" />
                                     <span>Reverse</span>
@@ -380,27 +382,27 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                                     type="button"
                                     onClick={() => {
                                       setOpenMenuTxId(null);
-                                      setConfirmTx({ tx, action: 'archiveTransaction' });
+                                      setConfirmTx({ tx: row.rawTx!, action: 'archiveTransaction' });
                                     }}
-                                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#DC2626] hover:bg-[#F7F8FA] dark:hover:bg-[#232732] flex items-center gap-2.5"
+                                    className="w-full px-3 py-2 rounded-[10px] text-left text-[13px] font-medium text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#F5F5F7] dark:hover:bg-[#2C2C2E] flex items-center gap-2.5 transition"
                                   >
                                     <Archive className="w-3.5 h-3.5" />
                                     <span>Archive</span>
                                   </button>
-                                </>
-                              )}
-                            </div>
-                          </>
+                                </div>
+                              </>
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
 
       {/* Confirmation Dialog for Reversal / Archival */}
       <BottomSheet
@@ -408,16 +410,16 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         onClose={() => setConfirmTx(null)}
         title={
           confirmTx?.action === 'reverseTransaction'
-            ? `Reverse Transaction ${confirmTx?.tx.id}?`
-            : `Archive Transaction ${confirmTx?.tx.id}?`
+            ? 'Reverse Transaction?'
+            : 'Archive Transaction?'
         }
-        subtitle="Audit history is preserved in Google Sheets Activity Log."
+        subtitle="Audit history is preserved in your local Activity Log."
         footer={
-          <div className="flex justify-end gap-3">
+          <div className="flex justify-end gap-2.5">
             <button
               type="button"
               onClick={() => setConfirmTx(null)}
-              className="px-4 py-2 rounded-xl border border-[#E7EAF0] dark:border-[#30343D] text-sm font-medium text-[#747B8A]"
+              className="apple-btn-secondary"
             >
               Cancel
             </button>
@@ -425,7 +427,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               type="button"
               disabled={busy}
               onClick={handleConfirmRemoval}
-              className="px-4 py-2 rounded-xl bg-[#DC2626] text-sm font-semibold text-white disabled:opacity-50"
+              className="apple-btn-danger"
             >
               {busy ? 'Updating...' : 'Confirm'}
             </button>
@@ -433,7 +435,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         }
       >
         {confirmTx && (
-          <p className="text-sm text-[#171A22] dark:text-[#F8FAFC]">
+          <p className="text-[14px] leading-relaxed text-[#1D1D1F] dark:text-[#F5F5F7]">
             This will mark{' '}
             <strong>
               {getTransactionDisplayTitle(
@@ -448,9 +450,89 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <strong>
               {confirmTx.action === 'reverseTransaction' ? 'Reversed' : 'Archived'}
             </strong>{' '}
-            and recalculate outstanding receivables.
+            and recalculate outstanding balances.
           </p>
         )}
+      </BottomSheet>
+      {/* Filters Bottom Sheet */}
+      <BottomSheet
+        open={filterMenuOpen}
+        onClose={() => setFilterMenuOpen(false)}
+        title="Filters"
+        footer={
+          <div className="flex items-center gap-2.5">
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="apple-btn-secondary flex-1"
+              >
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFilterMenuOpen(false)}
+              className="apple-btn-primary flex-1"
+            >
+              Done
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3.5">
+          <div>
+            <label className="apple-label">Person / Account</label>
+            <select
+              aria-label="Filter by person"
+              value={personFilter}
+              onChange={(e) => setPersonFilter(e.target.value)}
+              className="apple-input cursor-pointer"
+            >
+              <option value="all">All People &amp; Accounts</option>
+              <option value="__personal__">Personal / Other</option>
+              {dataset.people
+                .filter((p) => !isLendingModulePerson(p))
+                .map((p, idx) => (
+                  <option key={`${p.id || 'p'}-${idx}`} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="apple-label">Type</label>
+            <select
+              aria-label="Filter by transaction type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="apple-input cursor-pointer"
+            >
+              <option value="all">All Types</option>
+              {filterTypeOptions.map((t, idx) => (
+                <option key={`${t}-${idx}`} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="apple-label">Status</label>
+            <select
+              aria-label="Filter by transaction status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="apple-input cursor-pointer"
+            >
+              <option value="Active">Active</option>
+              <option value="Reversed">Reversed</option>
+              <option value="Archived">Archived</option>
+              <option value="all">All Status</option>
+            </select>
+          </div>
+        </div>
       </BottomSheet>
     </div>
   );

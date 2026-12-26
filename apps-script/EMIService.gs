@@ -1,6 +1,6 @@
 /**
- * EMIService.gs — Custom EMI Plan & Installment schedule engine with atomic Expense linkage.
- * Strictly zero-interest Custom EMI (fixed_count / fixed_monthly) with no bank EMI interest or fees.
+ * EMIService.gs — Linked EMI Plan & Installment schedule engine for Expense Custom EMIs
+ * and People (Lending / Borrowing) EMIs with interest/principal split & lump-sum payments.
  */
 function getEMIPlans() {
   return readRecords_(CONFIG.SHEETS.EMI_PLANS).map(mapEMIPlanRow_);
@@ -29,12 +29,20 @@ function createEMIPlanInternal_(params, planIdOverride, sourceTxIdOverride) {
   var planId = planIdOverride || generateNextId_(CONFIG.SHEETS.EMI_PLANS, 'EMI Plan ID', 'EMI', 3);
   var calcMethod = params.calculationMethod === 'fixed_monthly' ? 'fixed_monthly' : 'fixed_count';
   var planCategory = String(params.planCategory || 'Expense');
+  var interestRate = Math.max(0, Number(params.interestRate) || 0);
+
+  var cf = Object.assign({}, params.customFields || {});
+  cf.interestRate = interestRate;
+  cf.loanRole = planCategory;
+  if (!cf.paymentHistoryJson) {
+    cf.paymentHistoryJson = '[]';
+  }
 
   var planRecord = {
     'EMI Plan ID': planId,
     'Person ID': personIdOut,
     'Person Name': personNameOut,
-    'Plan Name': String(params.planName || 'Custom EMI').trim(),
+    'Plan Name': String(params.planName || 'EMI Plan').trim(),
     'Plan Type': 'Fixed',
     'Calculation Method': calcMethod,
     'Plan Category': planCategory,
@@ -49,11 +57,11 @@ function createEMIPlanInternal_(params, planIdOverride, sourceTxIdOverride) {
     'Due Day': Number(params.dueDay || Number(firstDueDate.slice(8, 10)) || 1),
     'Number of Installments': count,
     'End Date': String(params.endDate || ''),
-    'Interest': 0,
+    'Interest': interestRate,
     'Processing Fee': 0,
     'Status': 'Active',
     'Notes': String(params.notes || ''),
-    'Custom Fields JSON': JSON.stringify(params.customFields || {}),
+    'Custom Fields JSON': JSON.stringify(cf),
     'Created At': now,
     'Updated At': now
   };
@@ -63,6 +71,13 @@ function createEMIPlanInternal_(params, planIdOverride, sourceTxIdOverride) {
   for (var i = 0; i < schedule.length; i++) {
     var item = schedule[i];
     var instId = planId + '-I' + ('0' + (i + 1)).slice(-2);
+    var instCf = {
+      monthIndex: item.monthIndex !== undefined ? Number(item.monthIndex) : i,
+      principalComponent: Number(item.principalComponent !== undefined ? item.principalComponent : item.scheduledAmount) || 0,
+      interestComponent: Number(item.interestComponent || 0),
+      paidPrincipal: 0,
+      paidInterest: 0
+    };
     appendRecordRow_(CONFIG.SHEETS.EMI_SCHEDULE, {
       'Installment ID': instId,
       'EMI Plan ID': planId,
@@ -80,7 +95,7 @@ function createEMIPlanInternal_(params, planIdOverride, sourceTxIdOverride) {
       'Payment Method': '',
       'Reference Number': '',
       'Notes': '',
-      'Custom Fields JSON': '{}',
+      'Custom Fields JSON': JSON.stringify(instCf),
       'Created At': now,
       'Updated At': now
     });
@@ -101,7 +116,7 @@ function createEMIPlan(params) {
       'EMIPlan',
       created.planRecord['EMI Plan ID'],
       'CREATE',
-      'Created Custom EMI Plan ' + created.planRecord['Plan Name'],
+      'Created EMI Plan ' + created.planRecord['Plan Name'],
       created.planRecord
     );
     return { plan: mapEMIPlanRow_(created.planRecord), scheduleCount: created.scheduleCount };
@@ -145,6 +160,7 @@ function createCustomEMIExpense(params) {
         planCategory: 'Expense',
         totalPrincipal: purchaseAmount,
         installmentAmount: params.installmentAmount,
+        interestRate: 0,
         currency: params.currency || 'INR',
         startDate: txDate,
         firstDueDate: params.firstDueDate || txDate,
@@ -176,14 +192,146 @@ function createCustomEMIExpense(params) {
   });
 }
 
+function createPeopleEMI(params) {
+  return withScriptLock_(function() {
+    if (isOperationProcessed_(params.operationId)) {
+      return { duplicate: true };
+    }
+    var planCategory = String(params.planCategory || 'Lending') === 'Borrowing' ? 'Borrowing' : 'Lending';
+    var planId = generateNextId_(CONFIG.SHEETS.EMI_PLANS, 'EMI Plan ID', 'EMI', 3);
+    var purchaseAmount = validatePositiveAmount_(params.totalPrincipal || params.amount, false);
+    var planName = String(params.planName || params.description || (planCategory + ' EMI')).trim();
+    var txDate = validateIsoDate_(params.startDate || params.date, false);
+    var mainTxType = planCategory === 'Borrowing' ? 'Borrowing' : 'Lending';
+
+    var tx = addTransaction({
+      operationId: params.operationId + '-MAIN',
+      personId: params.personId || '',
+      personName: params.personName || '',
+      date: txDate,
+      transactionType: mainTxType,
+      transactionMode: 'EMI',
+      description: String(params.description || planName).trim(),
+      amount: purchaseAmount,
+      currency: params.currency || 'INR',
+      category: params.category || 'Personal Loan',
+      paymentMethod: params.paymentMethod || '',
+      referenceNumber: params.referenceNumber || '',
+      notes: params.notes || '',
+      emiPlanId: planId,
+      customFields: params.customFields || {}
+    });
+
+    var created = createEMIPlanInternal_(
+      {
+        personId: params.personId || '',
+        personName: params.personName || tx.personName,
+        planName: planName,
+        calculationMethod: params.calculationMethod || 'fixed_count',
+        planCategory: planCategory,
+        totalPrincipal: purchaseAmount,
+        installmentAmount: params.installmentAmount,
+        interestRate: Number(params.interestRate) || 0,
+        currency: params.currency || 'INR',
+        startDate: txDate,
+        firstDueDate: params.firstDueDate || txDate,
+        dueDay: params.dueDay,
+        numberOfInstallments: params.numberOfInstallments,
+        endDate: params.endDate,
+        notes: params.notes || '',
+        customFields: params.customFields || {},
+        installments: params.installments || []
+      },
+      planId,
+      tx.id
+    );
+
+    logActivity_(
+      params.operationId,
+      'Owner',
+      'EMIPlan',
+      planId,
+      'CREATE',
+      'Created ' + planCategory + ' EMI "' + planName + '"',
+      { transactionId: tx.id, planId: planId }
+    );
+    return {
+      transaction: tx,
+      plan: mapEMIPlanRow_(created.planRecord),
+      scheduleCount: created.scheduleCount
+    };
+  });
+}
+
+function attachEMIPlanToTransaction(params) {
+  return withScriptLock_(function() {
+    if (isOperationProcessed_(params.operationId)) {
+      return { duplicate: true };
+    }
+    var sourceTxId = String(params.sourceTransactionId || '').trim();
+    if (!sourceTxId) throw new Error('sourceTransactionId is required.');
+    var existingTx = getTransaction({ id: sourceTxId });
+
+    var planId = generateNextId_(CONFIG.SHEETS.EMI_PLANS, 'EMI Plan ID', 'EMI', 3);
+    var now = new Date().toISOString();
+
+    updateRecordRowById_(CONFIG.SHEETS.TRANSACTIONS, 'Transaction ID', sourceTxId, {
+      'Transaction Mode': 'EMI',
+      'EMI Plan ID': planId,
+      'Updated At': now
+    });
+
+    var planCategory = String(
+      params.planCategory ||
+      (existingTx.transactionType === 'Borrowing'
+        ? 'Borrowing'
+        : existingTx.transactionType === 'Lending'
+        ? 'Lending'
+        : 'Expense')
+    );
+
+    var created = createEMIPlanInternal_(
+      {
+        personId: params.personId || existingTx.personId,
+        personName: params.personName || existingTx.personName,
+        planName: params.planName || existingTx.description || (planCategory + ' EMI'),
+        calculationMethod: params.calculationMethod || 'fixed_count',
+        planCategory: planCategory,
+        totalPrincipal: params.totalPrincipal || existingTx.amount,
+        installmentAmount: params.installmentAmount,
+        interestRate: Number(params.interestRate) || 0,
+        currency: params.currency || existingTx.currency,
+        startDate: params.startDate || existingTx.date,
+        firstDueDate: params.firstDueDate || existingTx.date,
+        dueDay: params.dueDay,
+        numberOfInstallments: params.numberOfInstallments,
+        endDate: params.endDate,
+        notes: params.notes || existingTx.notes || '',
+        customFields: params.customFields || {},
+        installments: params.installments || []
+      },
+      planId,
+      sourceTxId
+    );
+
+    logActivity_(
+      params.operationId,
+      'Owner',
+      'EMIPlan',
+      planId,
+      'ATTACH',
+      'Linked transaction ' + sourceTxId + ' to EMI plan ' + planId,
+      { transactionId: sourceTxId, planId: planId }
+    );
+    return { plan: mapEMIPlanRow_(created.planRecord), scheduleCount: created.scheduleCount };
+  });
+}
+
 function recordEMIPayment(params) {
   return withScriptLock_(function() {
     if (isOperationProcessed_(params.operationId)) {
       return { duplicate: true };
     }
-    var allocations = params.allocations || [];
-    if (!allocations.length) throw new Error('At least one installment allocation is required.');
-
     var paymentDate = validateIsoDate_(params.paymentDate, false);
     var plans = getEMIPlans();
     var scheduleRows = getEMISchedule({});
@@ -196,8 +344,91 @@ function recordEMIPayment(params) {
       }
     }
 
-    var txType = (plan && plan.planCategory === 'Lending') ? 'Repayment' : 'Expense';
+    var planCategory = (plan && plan.planCategory) ? plan.planCategory : 'Expense';
+    var txType = planCategory === 'Lending' ? 'Income' : 'Expense';
     var category = txType === 'Expense' ? 'EMI Payment' : 'EMI Repayment';
+    var paymentHistory = (plan && Array.isArray(plan.paymentHistory)) ? plan.paymentHistory.slice() : [];
+    var isLumpSum = Boolean(params.isLumpSum) || params.monthIndex === null;
+
+    if (isLumpSum && plan) {
+      var amtLump = validatePositiveAmount_(params.amount, false);
+      var totalPaidPrin = 0;
+      for (var ph = 0; ph < paymentHistory.length; ph++) {
+        totalPaidPrin += Number(paymentHistory[ph].principalComponent !== undefined ? paymentHistory[ph].principalComponent : paymentHistory[ph].amount) || 0;
+      }
+      var remPrin = Math.max(0, Math.round((plan.totalPrincipal - totalPaidPrin) * 100) / 100);
+      if (remPrin <= 0.01) throw new Error('Loan principal is already fully paid.');
+      var appliedLump = Math.min(amtLump, remPrin);
+
+      var lumpTx = addTransaction({
+        operationId: params.operationId + '-LUMP',
+        personId: plan.personId || '',
+        personName: plan.personName || 'Personal Expense',
+        date: paymentDate,
+        transactionType: txType,
+        transactionMode: 'EMI',
+        description: (params.planName || plan.planName || 'EMI') + ' · Lump-sum Payment',
+        amount: appliedLump,
+        currency: plan.currency,
+        category: category,
+        paymentMethod: params.paymentMethod || '',
+        referenceNumber: params.referenceNumber || '',
+        notes: params.notes || 'Lump-sum payment',
+        emiPlanId: plan.id,
+        emiInstallmentId: '',
+        customFields: {
+          emiLoanRole: planCategory,
+          principalComponent: appliedLump,
+          interestComponent: 0,
+          isLumpSum: true,
+          isEmiPayment: true
+        }
+      });
+      createdTransactions.push(lumpTx);
+
+      paymentHistory.push({
+        id: 'PAY-' + lumpTx.id,
+        transactionId: lumpTx.id,
+        amount: appliedLump,
+        principalComponent: appliedLump,
+        interestComponent: 0,
+        date: paymentDate,
+        note: String(params.notes || 'Lump-sum payment'),
+        monthIndex: null,
+        paymentMethod: String(params.paymentMethod || ''),
+        referenceNumber: String(params.referenceNumber || '')
+      });
+
+      var nextCfLump = Object.assign({}, plan.customFields || {}, {
+        paymentHistoryJson: JSON.stringify(paymentHistory)
+      });
+      var newRemPrin = Math.max(0, Math.round((remPrin - appliedLump) * 100) / 100);
+      updateRecordRowById_(CONFIG.SHEETS.EMI_PLANS, 'EMI Plan ID', plan.id, {
+        'Status': newRemPrin <= 0.01 ? 'Completed' : plan.status,
+        'Custom Fields JSON': JSON.stringify(nextCfLump),
+        'Updated At': new Date().toISOString()
+      });
+
+      // Keep persisted EMI Schedule rows coherent if completely settled
+      if (newRemPrin <= 0.01) {
+        var planRows = scheduleRows.filter(function(r) { return r.emiPlanId === plan.id; });
+        for (var pr = 0; pr < planRows.length; pr++) {
+          if (planRows[pr].remainingAmount > 0.01) {
+            updateRecordRowById_(CONFIG.SHEETS.EMI_SCHEDULE, 'Installment ID', planRows[pr].id, {
+              'Remaining Amount': 0,
+              'Status': 'Paid',
+              'Updated At': new Date().toISOString()
+            });
+          }
+        }
+      }
+
+      logActivity_(params.operationId, 'Owner', 'EMIPayment', plan.id, 'PAYMENT', 'Recorded lump-sum EMI payment', createdTransactions);
+      return { success: true, transactions: createdTransactions };
+    }
+
+    var allocations = params.allocations || [];
+    if (!allocations.length) throw new Error('At least one installment allocation is required.');
 
     for (var a = 0; a < allocations.length; a++) {
       var alloc = allocations[a];
@@ -213,8 +444,19 @@ function recordEMIPayment(params) {
 
       var amt = validatePositiveAmount_(alloc.appliedAmount, false);
       if (amt > inst.remainingAmount + 0.01) {
-        throw new Error('Allocated payment exceeds remaining amount on ' + inst.id);
+        amt = inst.remainingAmount;
       }
+
+      var rate = plan ? Number(plan.interestRate || 0) : 0;
+      var intComp = 0;
+      if (rate > 0) {
+        var schedInt = Number(inst.interestComponent || 0);
+        var paidInt = Number(inst.paidInterest || 0);
+        var remInt = Math.max(0, Math.round((schedInt - paidInt) * 100) / 100);
+        intComp = Math.min(amt, remInt);
+      }
+      var prinComp = Math.max(0, Math.round((amt - intComp) * 100) / 100);
+      var monthIdx = inst.monthIndex !== undefined ? Number(inst.monthIndex) : (inst.installmentNumber - 1);
 
       var tx = addTransaction({
         operationId: params.operationId + '-' + inst.id,
@@ -223,7 +465,7 @@ function recordEMIPayment(params) {
         date: paymentDate,
         transactionType: txType,
         transactionMode: 'EMI',
-        description: (params.planName || (plan ? plan.planName : 'Custom EMI')) + ' · Installment #' + inst.installmentNumber,
+        description: (params.planName || (plan ? plan.planName : 'EMI')) + ' · Installment #' + inst.installmentNumber,
         amount: amt,
         currency: inst.currency,
         category: category,
@@ -231,14 +473,30 @@ function recordEMIPayment(params) {
         referenceNumber: params.referenceNumber || '',
         notes: params.notes || '',
         emiPlanId: inst.emiPlanId,
-        emiInstallmentId: inst.id
+        emiInstallmentId: inst.id,
+        customFields: {
+          emiLoanRole: planCategory,
+          principalComponent: prinComp,
+          interestComponent: intComp,
+          monthIndex: monthIdx,
+          isEmiPayment: true
+        }
       });
       createdTransactions.push(tx);
 
       var newPaid = Math.round((inst.paidAmount + amt) * 100) / 100;
+      var newPaidPrin = Math.round(((inst.paidPrincipal || 0) + prinComp) * 100) / 100;
+      var newPaidInt = Math.round(((inst.paidInterest || 0) + intComp) * 100) / 100;
       var newRem = Math.max(0, Math.round((inst.scheduledAmount - newPaid) * 100) / 100);
       var newStatus = newRem <= 0.01 ? 'Paid' : 'Partial';
       var linked = inst.linkedTransactionIds.concat([tx.id]);
+      var nextInstCf = Object.assign({}, inst.customFields || {}, {
+        monthIndex: monthIdx,
+        principalComponent: inst.principalComponent !== undefined ? inst.principalComponent : inst.scheduledAmount,
+        interestComponent: inst.interestComponent || 0,
+        paidPrincipal: newPaidPrin,
+        paidInterest: newPaidInt
+      });
 
       updateRecordRowById_(CONFIG.SHEETS.EMI_SCHEDULE, 'Installment ID', inst.id, {
         'Paid Amount': newPaid,
@@ -249,21 +507,37 @@ function recordEMIPayment(params) {
         'Payment Method': String(params.paymentMethod || inst.paymentMethod || ''),
         'Reference Number': String(params.referenceNumber || inst.referenceNumber || ''),
         'Notes': String(params.notes || inst.notes || ''),
+        'Custom Fields JSON': JSON.stringify(nextInstCf),
         'Updated At': new Date().toISOString()
+      });
+
+      paymentHistory.push({
+        id: 'PAY-' + tx.id,
+        transactionId: tx.id,
+        amount: amt,
+        principalComponent: prinComp,
+        interestComponent: intComp,
+        date: paymentDate,
+        note: String(params.notes || ''),
+        monthIndex: monthIdx,
+        paymentMethod: String(params.paymentMethod || ''),
+        referenceNumber: String(params.referenceNumber || '')
       });
     }
 
-    if (params.emiPlanId) {
-      var updatedPlanInsts = getEMISchedule({ emiPlanId: params.emiPlanId });
+    if (plan) {
+      var updatedPlanInsts = getEMISchedule({ emiPlanId: plan.id });
       var allDone = updatedPlanInsts.length > 0 && updatedPlanInsts.every(function(item) {
         return item.remainingAmount <= 0.01;
       });
-      if (allDone) {
-        updateRecordRowById_(CONFIG.SHEETS.EMI_PLANS, 'EMI Plan ID', params.emiPlanId, {
-          'Status': 'Completed',
-          'Updated At': new Date().toISOString()
-        });
-      }
+      var nextCf = Object.assign({}, plan.customFields || {}, {
+        paymentHistoryJson: JSON.stringify(paymentHistory)
+      });
+      updateRecordRowById_(CONFIG.SHEETS.EMI_PLANS, 'EMI Plan ID', plan.id, {
+        'Status': allDone ? 'Completed' : plan.status,
+        'Custom Fields JSON': JSON.stringify(nextCf),
+        'Updated At': new Date().toISOString()
+      });
     }
 
     logActivity_(params.operationId, 'Owner', 'EMIPayment', params.emiPlanId || '', 'PAYMENT', 'Recorded EMI payment', createdTransactions);
@@ -345,6 +619,16 @@ function cancelEMIPlan(params) { return updateEMIPlanStatus_(params.id, 'Cancell
 function completeEMIPlan(params) { return updateEMIPlanStatus_(params.id, 'Completed', params.operationId); }
 
 function mapEMIPlanRow_(row) {
+  var cf = parseJsonSafe_(row['Custom Fields JSON'], {});
+  var hist = [];
+  if (cf && typeof cf.paymentHistoryJson === 'string' && cf.paymentHistoryJson) {
+    hist = parseJsonSafe_(cf.paymentHistoryJson, []);
+  }
+  var interestCol = Number(row['Interest']);
+  var interestRate = isFinite(interestCol) && interestCol > 0
+    ? interestCol
+    : (cf && isFinite(Number(cf.interestRate)) ? Math.max(0, Number(cf.interestRate)) : 0);
+
   return {
     id: String(row['EMI Plan ID'] || '').trim(),
     personId: String(row['Person ID'] || '').trim(),
@@ -356,6 +640,7 @@ function mapEMIPlanRow_(row) {
     sourceTransactionId: String(row['Source Transaction ID'] || '').trim(),
     totalPrincipal: Number(row['Total Principal']) || 0,
     installmentAmount: Number(row['Installment Amount']) || 0,
+    interestRate: interestRate,
     currency: String(row['Currency'] || 'INR').trim() || 'INR',
     frequency: String(row['Frequency'] || 'Monthly').trim() || 'Monthly',
     customIntervalDays: Number(row['Custom Interval Days']) || 30,
@@ -365,23 +650,31 @@ function mapEMIPlanRow_(row) {
     numberOfInstallments: Number(row['Number of Installments']) || 1,
     endDate: formatDateCell_(row['End Date']),
     status: String(row['Status'] || 'Active').trim() || 'Active',
+    paymentHistory: Array.isArray(hist) ? hist : [],
     notes: String(row['Notes'] || '').trim(),
-    customFields: parseJsonSafe_(row['Custom Fields JSON'], {}),
+    customFields: cf,
     createdAt: String(row['Created At'] || ''),
     updatedAt: String(row['Updated At'] || '')
   };
 }
 
 function mapInstallmentRow_(row) {
+  var cf = parseJsonSafe_(row['Custom Fields JSON'], {});
+  var instNum = Number(row['Installment Number']) || 1;
   return {
     id: String(row['Installment ID'] || '').trim(),
     emiPlanId: String(row['EMI Plan ID'] || '').trim(),
     personId: String(row['Person ID'] || '').trim(),
     personName: String(row['Person Name'] || '').trim(),
-    installmentNumber: Number(row['Installment Number']) || 1,
+    installmentNumber: instNum,
+    monthIndex: (cf && cf.monthIndex !== undefined) ? Number(cf.monthIndex) : (instNum - 1),
     dueDate: formatDateCell_(row['Due Date']),
     scheduledAmount: Number(row['Scheduled Amount']) || 0,
+    principalComponent: (cf && cf.principalComponent !== undefined) ? Number(cf.principalComponent) : (Number(row['Scheduled Amount']) || 0),
+    interestComponent: (cf && cf.interestComponent !== undefined) ? Number(cf.interestComponent) : 0,
     paidAmount: Number(row['Paid Amount']) || 0,
+    paidPrincipal: (cf && cf.paidPrincipal !== undefined) ? Number(cf.paidPrincipal) : (Number(row['Paid Amount']) || 0),
+    paidInterest: (cf && cf.paidInterest !== undefined) ? Number(cf.paidInterest) : 0,
     remainingAmount: Number(row['Remaining Amount']) || 0,
     currency: String(row['Currency'] || 'INR').trim() || 'INR',
     status: String(row['Status'] || 'Upcoming').trim() || 'Upcoming',
@@ -390,7 +683,7 @@ function mapInstallmentRow_(row) {
     paymentMethod: String(row['Payment Method'] || '').trim(),
     referenceNumber: String(row['Reference Number'] || '').trim(),
     notes: String(row['Notes'] || '').trim(),
-    customFields: parseJsonSafe_(row['Custom Fields JSON'], {}),
+    customFields: cf,
     createdAt: String(row['Created At'] || ''),
     updatedAt: String(row['Updated At'] || '')
   };

@@ -5,10 +5,10 @@ Personal finance, lending, EMI tracker, investment portfolio, and debt manager b
 ## Architecture
 
 - **Frontend**: React 19, TypeScript, Tailwind CSS, Vite PWA (`src/`)
-- **Backend Proxy**: Express server (`server.ts`, `server/apiApp.ts`) and Vercel serverless endpoints (`api/auth/*`, `api/finance/*`) that proxy `/api/*` requests to Google Apps Script
+- **Backend Proxy**: Express server (`server.ts`, `server/apiApp.ts`), Vercel serverless endpoints (`api/`), and Cloudflare Pages Functions (`functions/api/[[path]].ts`) that proxy `/api/*` requests to Google Apps Script
 - **Database**: Google Sheets via Google Apps Script Web App (`apps-script/*.gs`)
 
-> **Important:** Because the frontend calls `/api/*` endpoints that hold your `GAS_WEB_APP_URL` and `GAS_API_SECRET`, deploy this project to a host that runs `/api/*` routes (such as **Vercel**, **Render**, **Railway**, **Fly.io**, or **Google Cloud Run**)—not a static-only host like GitHub Pages unless `VITE_API_BASE_URL` points to a separately hosted backend.
+> **Important:** Because the frontend calls `/api/*` endpoints that hold your `GAS_WEB_APP_URL` and `GAS_API_SECRET`, deploy this project to a host that runs `/api/*` routes (such as **Cloudflare Pages**, **Vercel**, **Render**, **Railway**, **Fly.io**, or **Google Cloud Run**)—not a static-only host like GitHub Pages unless `VITE_API_BASE_URL` points to a separately hosted backend.
 
 ---
 
@@ -43,18 +43,23 @@ Set these environment variables on your hosting provider (never commit `.env` fi
 
 ## 3. Deployment Options
 
-### Option A: Vercel
+### Option A: Cloudflare Pages
+1. Connect your GitHub repository in **Cloudflare Dashboard → Workers & Pages → Create → Pages**.
+2. Build command: `npm run build`, Build output directory: `dist` (`functions/api/[[path]].ts` automatically handles `/api/*` routes).
+3. Add `GAS_WEB_APP_URL` and `GAS_API_SECRET` in **Settings → Variables and Secrets** (for both Production and Preview) and redeploy.
+
+### Option B: Vercel
 1. Import the GitHub repository into Vercel (Vite preset is auto-detected; `vercel.json` and `api/` serverless endpoints handle SPA + `/api/*` routing automatically).
 2. Add `GAS_WEB_APP_URL` and `GAS_API_SECRET` in **Vercel Project Settings → Environment Variables**.
 3. Deploy.
 
-### Option B: Render / Railway / Node.js Host
+### Option C: Render / Railway / Node.js Host
 1. Connect the GitHub repository (`render.yaml` is included for Render Blueprints).
 2. Build command: `npm install && npm run build`
 3. Start command: `npm start`
 4. Add `GAS_WEB_APP_URL` and `GAS_API_SECRET` in the host's Environment Variables.
 
-### Option C: Docker / Cloud Run / Fly.io
+### Option D: Docker / Cloud Run / Fly.io
 Use the included `Dockerfile`:
 ```bash
 docker build -t finlens .

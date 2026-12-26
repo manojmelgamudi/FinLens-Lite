@@ -4,12 +4,9 @@ import {
   AuthStatusResponse,
   financeApi,
   getSessionToken,
-  loadOfflineSnapshot,
-  loadPendingQueue,
-  saveOfflineSnapshot,
-  savePendingQueue,
   setSessionToken,
 } from '../services/apiClient';
+import { saveLocalDataset } from '../services/localStorageDb';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   CurrencyCode,
@@ -18,7 +15,8 @@ import {
   PendingSyncOperation,
   SyncState,
 } from '../types/finance';
-import { applyOptimisticFinanceAction } from '../utils/customEmi';
+import { hydrateEMIPlan } from '../utils/customEmi';
+import { isLendingModulePerson } from '../utils/lending';
 import { DEFAULT_LISTS, DEFAULT_SETTINGS } from '../utils/workbookSeed';
 
 const EMPTY_DATASET: FinanceDataset = {
@@ -32,6 +30,10 @@ const EMPTY_DATASET: FinanceDataset = {
   settings: DEFAULT_SETTINGS,
   lists: DEFAULT_LISTS,
   activityLog: [],
+  peopleAgreements: [],
+  peopleInstallments: [],
+  peopleInterestOccurrences: [],
+  peopleRepayments: [],
 };
 
 interface ToastMessage {
@@ -50,7 +52,7 @@ interface FinanceContextValue {
   verifyPin: (pin: string) => Promise<void>;
   lockApp: () => Promise<void>;
 
-  // Apps Script Backend & Dataset State
+  // Local Device Storage & Dataset State
   spreadsheetTitle: string | null;
   backendError: string | null;
   dataset: FinanceDataset;
@@ -66,6 +68,10 @@ interface FinanceContextValue {
     payload: Record<string, unknown>,
     description: string
   ) => Promise<boolean>;
+  ensurePersonForLending: (
+    personName: string,
+    currency: CurrencyCode
+  ) => Promise<{ ok: boolean; personId: string }>;
 
   // Display state
   displayCurrency: CurrencyCode;
@@ -88,7 +94,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
 
-  const [spreadsheetTitle, setSpreadsheetTitle] = useState<string | null>(null);
+  const [spreadsheetTitle, setSpreadsheetTitle] = useState<string | null>('This Device (Local Storage)');
   const [backendError, setBackendError] = useState<string | null>(null);
 
   // Never load or expose financial data before PIN authentication succeeds
@@ -96,7 +102,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [hasDataLoaded, setHasDataLoaded] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>('synced');
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [pendingQueue, setPendingQueue] = useState<PendingSyncOperation[]>(() => loadPendingQueue());
+  const [pendingQueue] = useState<PendingSyncOperation[]>([]);
 
   const [displayCurrency, setDisplayCurrency] = useState<CurrencyCode>('INR');
   const [dateFilter, setDateFilter] = useState<DateRangeFilter>({ preset: 'all' });
@@ -120,20 +126,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     try {
       const status = await authApi.getStatus();
       setAuthStatus(status);
-      setBackendError(status.backendConfigured ? null : status.adminError || 'Backend is not configured.');
+      setBackendError(null);
     } catch (err) {
       setAuthStatus({
-        backendConfigured: false,
-        adminError:
-          err instanceof Error
-            ? err.message
-            : 'Unable to reach server authentication status endpoint.',
+        backendConfigured: true,
+        adminError: '',
         pinConfigured: false,
         pinLength: 4,
         lockedUntil: 0,
         failedAttempts: 0,
         sessionTimeoutMinutes: 15,
       });
+      setBackendError(err instanceof Error ? err.message : 'Unable to read local security settings.');
     } finally {
       setAuthLoading(false);
     }
@@ -148,7 +152,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSessionToken(null);
     setDataset(EMPTY_DATASET);
     setHasDataLoaded(false);
-    setSpreadsheetTitle(null);
+    setSpreadsheetTitle('This Device (Local Storage)');
   }, []);
 
   const lockApp = useCallback(async () => {
@@ -157,10 +161,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await refreshAuthStatus();
   }, [clearAuthenticatedState, refreshAuthStatus]);
 
-  // Inactivity session timeout tracker + periodic server session renewal
+  // Inactivity session timeout tracker + periodic local session renewal
   useEffect(() => {
     if (!isAuthenticated) return;
-    const timeoutMs = Math.max(1, dataset.settings.sessionTimeoutMinutes || authStatus?.sessionTimeoutMinutes || 15) * 60 * 1000;
+    const timeoutMs =
+      Math.max(1, dataset.settings.sessionTimeoutMinutes || authStatus?.sessionTimeoutMinutes || 15) *
+      60 *
+      1000;
 
     const resetTimer = () => {
       if (inactivityTimerRef.current) window.clearTimeout(inactivityTimerRef.current);
@@ -174,9 +181,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
     resetTimer();
 
-    // Renew/validate session with server periodically while active
     const renewInterval = window.setInterval(() => {
-      if (!isOnline || !getSessionToken()) return;
+      if (!getSessionToken()) return;
       authApi.validateSession().catch((err) => {
         if ((err as Error & { status?: number }).status === 401) {
           clearAuthenticatedState();
@@ -192,7 +198,6 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, [
     isAuthenticated,
-    isOnline,
     dataset.settings.sessionTimeoutMinutes,
     authStatus?.sessionTimeoutMinutes,
     lockApp,
@@ -232,19 +237,32 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ...raw,
       people: Array.isArray(raw?.people) ? raw.people : [],
       transactions: Array.isArray(raw?.transactions) ? raw.transactions : [],
-      emiPlans: Array.isArray(raw?.emiPlans) ? raw.emiPlans : [],
+      emiPlans: Array.isArray(raw?.emiPlans) ? raw.emiPlans.map(hydrateEMIPlan) : [],
       emiSchedule: Array.isArray(raw?.emiSchedule) ? raw.emiSchedule : [],
       investments: Array.isArray(raw?.investments) ? raw.investments : [],
       debts: Array.isArray(raw?.debts) ? raw.debts : [],
       customFields: Array.isArray(raw?.customFields) ? raw.customFields : [],
       activityLog: Array.isArray(raw?.activityLog) ? raw.activityLog : [],
+      peopleAgreements: Array.isArray(raw?.peopleAgreements) ? raw.peopleAgreements : [],
+      peopleInstallments: Array.isArray(raw?.peopleInstallments) ? raw.peopleInstallments : [],
+      peopleInterestOccurrences: Array.isArray(raw?.peopleInterestOccurrences)
+        ? raw.peopleInterestOccurrences
+        : [],
+      peopleRepayments: Array.isArray(raw?.peopleRepayments) ? raw.peopleRepayments : [],
       settings: {
         ...DEFAULT_SETTINGS,
         ...(raw?.settings || {}),
       },
       lists: {
         transactionTypes: cleanList(
-          [...(Array.isArray(raw?.lists?.transactionTypes) ? raw.lists.transactionTypes : []), 'Expense'],
+          [
+            ...(Array.isArray(raw?.lists?.transactionTypes) ? raw.lists.transactionTypes : []),
+            'Expense',
+            'Lending',
+            'Borrowing',
+            'Repayment',
+            'Income',
+          ],
           DEFAULT_LISTS.transactionTypes
         ),
         categories: cleanList(
@@ -265,112 +283,48 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, []);
 
-  const applyLoadedDataset = useCallback((nextDataset: FinanceDataset, title?: string) => {
-    const cleanDataset = sanitizeDataset(nextDataset);
-    setDataset(cleanDataset);
-    setHasDataLoaded(true);
-    setDisplayCurrency(cleanDataset.settings?.defaultCurrency || 'INR');
-    saveOfflineSnapshot(cleanDataset);
-    if (title) {
-      setSpreadsheetTitle(title);
-    }
-    setBackendError(null);
-    setSyncState('synced');
-    setSyncError(null);
-  }, [sanitizeDataset]);
+  const applyLoadedDataset = useCallback(
+    (nextDataset: FinanceDataset, title?: string) => {
+      const cleanDataset = sanitizeDataset(nextDataset);
+      setDataset(cleanDataset);
+      setHasDataLoaded(true);
+      setDisplayCurrency(cleanDataset.settings?.defaultCurrency || 'INR');
+      saveLocalDataset(cleanDataset);
+      if (title) {
+        setSpreadsheetTitle(title);
+      }
+      setBackendError(null);
+      setSyncState('synced');
+      setSyncError(null);
+    },
+    [sanitizeDataset]
+  );
 
   const syncNow = useCallback(async () => {
     if (!isAuthenticated || !getSessionToken()) return;
-    if (!isOnline) {
-      setSyncState('offline');
-      const snap = loadOfflineSnapshot();
-      if (snap && !hasDataLoaded) {
-        setDataset(sanitizeDataset(snap));
-        setHasDataLoaded(true);
-      }
-      return;
-    }
-
     setSyncState('syncing');
     setSyncError(null);
     try {
       const res = await financeApi.fetchDashboard();
       applyLoadedDataset(res.dataset, res.title);
     } catch (err) {
-      const e = err as Error & { status?: number };
-      if (e.status === 401) {
-        clearAuthenticatedState();
-        pushToast('error', e.message || 'Session expired. Please unlock with your PIN.');
-        return;
-      }
-      const msg = e.message || 'Failed to sync with Google Apps Script backend.';
+      const msg = err instanceof Error ? err.message : 'Failed to load data from local storage.';
       setSyncState('failed');
       setSyncError(msg);
-      if (e.status === 503) {
-        setBackendError(msg);
-      }
+      pushToast('error', msg);
     }
-  }, [isAuthenticated, isOnline, hasDataLoaded, applyLoadedDataset, clearAuthenticatedState, pushToast]);
+  }, [isAuthenticated, applyLoadedDataset, pushToast]);
 
-  // Fetch financial data ONLY after PIN authentication succeeds
+  // Load local device dataset ONLY after PIN authentication succeeds
   useEffect(() => {
     if (isAuthenticated) {
       syncNow();
     }
   }, [isAuthenticated, syncNow]);
 
-  // Offline status indicator
-  useEffect(() => {
-    if (!isOnline) {
-      setSyncState('offline');
-    } else if (pendingQueue.length > 0) {
-      setSyncState('pending');
-    }
-  }, [isOnline, pendingQueue.length]);
-
   const retryPendingQueue = useCallback(async () => {
-    if (!isOnline || !isAuthenticated || !getSessionToken()) return;
-    const queue = loadPendingQueue();
-    if (queue.length === 0) return;
-
-    setSyncState('syncing');
-    const remaining: PendingSyncOperation[] = [];
-    for (let i = 0; i < queue.length; i++) {
-      const op = queue[i];
-      try {
-        const res = await financeApi.syncAction(op.action, op.payload, op.operationId);
-        applyLoadedDataset(res.dataset, res.title);
-      } catch (err) {
-        const e = err as Error & { status?: number };
-        if (e.status === 401) {
-          clearAuthenticatedState();
-          pushToast('error', 'Session expired. Please unlock to finish syncing.');
-          return;
-        }
-        const msg = e.message || 'Sync failed';
-        remaining.push({ ...op, retries: op.retries + 1, lastError: msg });
-        for (let j = i + 1; j < queue.length; j++) {
-          remaining.push(queue[j]);
-        }
-        setSyncState('failed');
-        setSyncError(msg);
-        break;
-      }
-    }
-    setPendingQueue(remaining);
-    savePendingQueue(remaining);
-    if (remaining.length === 0) {
-      setSyncState('synced');
-      pushToast('success', 'All pending offline changes synchronized to Google Sheets.');
-    }
-  }, [isOnline, isAuthenticated, applyLoadedDataset, clearAuthenticatedState, pushToast]);
-
-  // Auto-flush queue when back online
-  useEffect(() => {
-    if (isOnline && pendingQueue.length > 0 && isAuthenticated) {
-      retryPendingQueue();
-    }
-  }, [isOnline, pendingQueue.length, isAuthenticated, retryPendingQueue]);
+    await syncNow();
+  }, [syncNow]);
 
   const performSyncAction = async (
     action: string,
@@ -383,50 +337,82 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     const operationId = crypto.randomUUID ? crypto.randomUUID() : `OP-${Date.now()}-${Math.random()}`;
-
-    if (!isOnline) {
-      const op: PendingSyncOperation = {
-        operationId,
-        action,
-        payload,
-        createdAt: new Date().toISOString(),
-        description,
-        retries: 0,
-      };
-      const nextQueue = [...pendingQueue, op];
-      setPendingQueue(nextQueue);
-      savePendingQueue(nextQueue);
-
-      setDataset((prev) => {
-        const optimistic = sanitizeDataset(
-          applyOptimisticFinanceAction(prev, action, payload, operationId)
-        );
-        saveOfflineSnapshot(optimistic);
-        return optimistic;
-      });
-
-      setSyncState('pending');
-      pushToast('info', `Offline: "${description}" saved locally & queued for sync.`);
-      return true;
-    }
-
-    setSyncState('syncing');
     setSyncError(null);
     try {
       const res = await financeApi.syncAction(action, payload, operationId);
       applyLoadedDataset(res.dataset, res.title);
-      pushToast('success', `${description} — synced to Google Sheets.`);
+      pushToast('success', description);
       return true;
     } catch (err) {
-      const e = err as Error & { status?: number };
-      const msg = e.message || 'Synchronization failed.';
-      if (e.status === 401) {
-        clearAuthenticatedState();
-      }
+      const msg = err instanceof Error ? err.message : 'Failed to save to local storage.';
       setSyncState('failed');
       setSyncError(msg);
       pushToast('error', msg);
       return false;
+    }
+  };
+
+  const ensurePersonForLending = async (
+    personName: string,
+    currency: CurrencyCode
+  ): Promise<{ ok: boolean; personId: string }> => {
+    const cleanName = personName.trim();
+    if (!cleanName) return { ok: false, personId: '' };
+
+    const normalized = cleanName.toLowerCase();
+    const existingLendingPerson = dataset.people.find(
+      (p) =>
+        p.status !== 'Archived' &&
+        isLendingModulePerson(p) &&
+        p.name.trim().toLowerCase() === normalized
+    );
+    if (existingLendingPerson) {
+      return { ok: true, personId: existingLendingPerson.id };
+    }
+
+    if (!isAuthenticated || !getSessionToken()) {
+      pushToast('error', 'Session locked. Please unlock with your PIN.');
+      return { ok: false, personId: '' };
+    }
+
+    const operationId = crypto.randomUUID ? crypto.randomUUID() : `OP-${Date.now()}-${Math.random()}`;
+    const payload = {
+      name: cleanName,
+      relationship: 'Private Lending',
+      defaultCurrency: currency || dataset.settings.defaultCurrency || 'INR',
+      notes: 'Private Lending',
+      status: 'Active',
+      customFields: { lendingModuleOnly: true },
+    };
+
+    setSyncError(null);
+    try {
+      const res = await financeApi.syncAction('addPerson', payload, operationId);
+      const cleanDataset = sanitizeDataset(res.dataset);
+      applyLoadedDataset(cleanDataset, res.title);
+      const created =
+        cleanDataset.people.find(
+          (p) =>
+            p.status !== 'Archived' &&
+            isLendingModulePerson(p) &&
+            p.name.trim().toLowerCase() === normalized
+        ) ||
+        cleanDataset.people
+          .slice()
+          .reverse()
+          .find((p) => p.status !== 'Archived' && p.name.trim().toLowerCase() === normalized);
+
+      if (!created?.id) {
+        pushToast('error', `Could not resolve generated Person ID for "${cleanName}".`);
+        return { ok: false, personId: '' };
+      }
+      return { ok: true, personId: created.id };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to create person ID for lending.';
+      setSyncState('failed');
+      setSyncError(msg);
+      pushToast('error', msg);
+      return { ok: false, personId: '' };
     }
   };
 
@@ -451,6 +437,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         syncNow,
         retryPendingQueue,
         performSyncAction,
+        ensurePersonForLending,
         displayCurrency,
         setDisplayCurrency,
         dateFilter,

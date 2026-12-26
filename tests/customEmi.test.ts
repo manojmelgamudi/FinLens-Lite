@@ -4,13 +4,16 @@ import {
   addMonthsWithDueDay,
   applyOptimisticFinanceAction,
   calculateCustomEMI,
+  computeDynamicPlanState,
   computeEMIOverviewMetrics,
   computeExpenseSummary,
   computeInstallmentStatus,
   generateCustomEMISchedule,
   isEMIInstallmentExpenseTransaction,
   isFinancedEMIPurchaseTransaction,
+  resolveFirstEMIDueDate,
 } from '../src/utils/customEmi.ts';
+import { computePersonSummary } from '../src/utils/calculations.ts';
 import type { FinanceDataset } from '../src/types/finance.ts';
 
 function createEmptyDataset(): FinanceDataset {
@@ -32,7 +35,15 @@ function createEmptyDataset(): FinanceDataset {
     },
     lists: {
       currencies: ['INR', 'USD'],
-      transactionTypes: ['Expense', 'Lending', 'Repayment', 'Interest Earned', 'Interest Adjustment'],
+      transactionTypes: [
+        'Expense',
+        'Lending',
+        'Borrowing',
+        'Income',
+        'Repayment',
+        'Interest Earned',
+        'Interest Adjustment',
+      ],
       emiFrequencies: ['Monthly'],
       paymentStatuses: ['Upcoming', 'Pending', 'Partial', 'Paid', 'Overdue'],
       investmentCategories: ['Stocks'],
@@ -215,7 +226,9 @@ describe('Offline Sync, Partial Payments, Duplicate & Double-Counting Prevention
     assert.equal(ds.emiSchedule.length, 4);
     assert.equal(ds.transactions.length, 2);
 
-    const parentTx = ds.transactions.find((t) => t.emiPlanId === 'EMI001')!;
+    const planId = ds.emiPlans[0].id;
+    const inst1Id = ds.emiSchedule[0].id;
+    const parentTx = ds.transactions.find((t) => t.emiPlanId === planId)!;
     assert.equal(isFinancedEMIPurchaseTransaction(parentTx), true);
     assert.equal(ds.emiPlans[0].sourceTransactionId, parentTx.id);
 
@@ -230,19 +243,19 @@ describe('Offline Sync, Partial Payments, Duplicate & Double-Counting Prevention
       ds,
       'recordEMIPayment',
       {
-        emiPlanId: 'EMI001',
+        emiPlanId: planId,
         planName: 'Phone Purchase',
         paymentDate: '2026-04-02',
         paymentMethod: 'UPI',
         referenceNumber: 'UTR-1001',
         notes: 'First partial payment',
-        allocations: [{ installmentId: 'EMI001-I01', appliedAmount: 1000 }],
+        allocations: [{ installmentId: inst1Id, appliedAmount: 1000 }],
       },
       'op-3',
       '2026-04-02'
     );
 
-    const inst1AfterPartial = ds.emiSchedule.find((i) => i.id === 'EMI001-I01')!;
+    const inst1AfterPartial = ds.emiSchedule.find((i) => i.id === inst1Id)!;
     assert.equal(inst1AfterPartial.paidAmount, 1000);
     assert.equal(inst1AfterPartial.remainingAmount, 1500);
     assert.equal(inst1AfterPartial.status, 'Partial');
@@ -255,12 +268,12 @@ describe('Offline Sync, Partial Payments, Duplicate & Double-Counting Prevention
       ds,
       'recordEMIPayment',
       {
-        emiPlanId: 'EMI001',
+        emiPlanId: planId,
         planName: 'Phone Purchase',
         paymentDate: '2026-04-02',
         paymentMethod: 'UPI',
         referenceNumber: 'UTR-1001',
-        allocations: [{ installmentId: 'EMI001-I01', appliedAmount: 1000 }],
+        allocations: [{ installmentId: inst1Id, appliedAmount: 1000 }],
       },
       'op-3',
       '2026-04-02'
@@ -272,18 +285,18 @@ describe('Offline Sync, Partial Payments, Duplicate & Double-Counting Prevention
       ds,
       'recordEMIPayment',
       {
-        emiPlanId: 'EMI001',
+        emiPlanId: planId,
         planName: 'Phone Purchase',
         paymentDate: '2026-04-05',
         paymentMethod: 'Bank Transfer',
         referenceNumber: 'NEFT-2002',
-        allocations: [{ installmentId: 'EMI001-I01', appliedAmount: 5000 }],
+        allocations: [{ installmentId: inst1Id, appliedAmount: 5000 }],
       },
       'op-4',
       '2026-04-05'
     );
 
-    const inst1Paid = ds.emiSchedule.find((i) => i.id === 'EMI001-I01')!;
+    const inst1Paid = ds.emiSchedule.find((i) => i.id === inst1Id)!;
     assert.equal(inst1Paid.paidAmount, 2500);
     assert.equal(inst1Paid.remainingAmount, 0);
     assert.equal(inst1Paid.status, 'Paid');
@@ -293,9 +306,9 @@ describe('Offline Sync, Partial Payments, Duplicate & Double-Counting Prevention
       ds,
       'recordEMIPayment',
       {
-        emiPlanId: 'EMI001',
+        emiPlanId: planId,
         paymentDate: '2026-04-06',
-        allocations: [{ installmentId: 'EMI001-I01', appliedAmount: 500 }],
+        allocations: [{ installmentId: inst1Id, appliedAmount: 500 }],
       },
       'op-5',
       '2026-04-06'
@@ -318,7 +331,7 @@ describe('Offline Sync, Partial Payments, Duplicate & Double-Counting Prevention
       'updateEMIPaymentDetails',
       {
         transactionId: paymentTxs[1].id,
-        installmentId: 'EMI001-I01',
+        installmentId: inst1Id,
         paymentDate: '2026-04-04',
         paymentMethod: 'Card',
         referenceNumber: 'CARD-999',
@@ -342,3 +355,340 @@ describe('Offline Sync, Partial Payments, Duplicate & Double-Counting Prevention
     assert.equal(overview.nextDueDate, '2026-05-05');
   });
 });
+
+describe('People EMI Integration (Lending, Borrowing, Interest, Lump-sum & Ledger)', () => {
+  it('creates Lending EMI linked via sourceTransactionId (+1 mo default), computes interest split, partial, lump-sum & Income ledger entries', () => {
+    let ds = createEmptyDataset();
+    ds.people.push({
+      id: 'P002',
+      name: 'Rohan',
+      relationship: 'Friend',
+      defaultCurrency: 'INR',
+      phone: '',
+      email: '',
+      status: 'Active',
+      notes: '',
+      customFields: {},
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    // Verify +1 month default rule & optional custom override
+    assert.equal(resolveFirstEMIDueDate('2026-03-10', undefined, true), '2026-04-10');
+    assert.equal(resolveFirstEMIDueDate('2026-03-10', '2026-05-01', true), '2026-05-01');
+
+    // Create People Lending EMI: 12,000 @ 12% p.a. over 6 months starting 2026-03-10
+    ds = applyOptimisticFinanceAction(
+      ds,
+      'createPeopleEMI',
+      {
+        personId: 'P002',
+        personName: 'Rohan',
+        planCategory: 'Lending',
+        planName: 'Rohan Personal Loan',
+        description: 'Rohan Personal Loan',
+        date: '2026-03-10',
+        startDate: '2026-03-10',
+        totalPrincipal: 12000,
+        calculationMethod: 'fixed_count',
+        numberOfInstallments: 6,
+        interestRate: 12,
+        currency: 'INR',
+      },
+      'p-op-1',
+      '2026-03-10'
+    );
+
+    // Exactly 1 main Lending transaction + 1 EMIPlan linked by sourceTransactionId (no duplicates, no pre-created repayments)
+    assert.equal(ds.transactions.length, 1);
+    assert.equal(ds.emiPlans.length, 1);
+    const mainTx = ds.transactions[0];
+    const plan = ds.emiPlans[0];
+    assert.equal(mainTx.transactionType, 'Lending');
+    assert.equal(mainTx.transactionMode, 'EMI');
+    assert.equal(plan.sourceTransactionId, mainTx.id);
+    assert.equal(plan.firstDueDate, '2026-04-10');
+    assert.equal(plan.interestRate, 12);
+
+    // Passing due date 2026-04-15 does NOT mark installment #1 Paid; it marks Overdue
+    let state = computeDynamicPlanState(plan, ds.emiSchedule, ds.transactions, '2026-04-15');
+    assert.equal(state.schedule[0].dueDate, '2026-04-10');
+    assert.equal(state.schedule[0].status, 'Overdue');
+    assert.equal(state.schedule[0].interestComponent, 120); // 1% of 12,000
+    assert.equal(state.completedInstallmentCount, 0);
+
+    // Record partial payment of 500 on Installment #1 (covers 120 interest + 380 principal)
+    ds = applyOptimisticFinanceAction(
+      ds,
+      'recordEMIPayment',
+      {
+        emiPlanId: plan.id,
+        planName: 'Rohan Personal Loan',
+        paymentDate: '2026-04-12',
+        paymentMethod: 'UPI',
+        referenceNumber: 'UPI-111',
+        notes: 'Partial April payment',
+        allocations: [{ installmentId: state.schedule[0].id, appliedAmount: 500 }],
+      },
+      'p-op-2',
+      '2026-04-12'
+    );
+
+    // Repayment for Lending must be recorded as Income
+    assert.equal(ds.transactions.length, 2);
+    const partialIncomeTx = ds.transactions[1];
+    assert.equal(partialIncomeTx.transactionType, 'Income');
+    assert.equal(partialIncomeTx.amount, 500);
+    assert.equal(partialIncomeTx.customFields.interestComponent, 120);
+    assert.equal(partialIncomeTx.customFields.principalComponent, 380);
+
+    // Partial payment preserves remaining installment balance (never marks Paid early or upon due date passing)
+    state = computeDynamicPlanState(ds.emiPlans[0], ds.emiSchedule, ds.transactions, '2026-04-08');
+    assert.equal(state.schedule[0].status, 'Partial');
+    assert.ok(state.schedule[0].remainingAmount > 1000);
+    const overdueState = computeDynamicPlanState(
+      ds.emiPlans[0],
+      ds.emiSchedule,
+      ds.transactions,
+      '2026-04-12'
+    );
+    assert.equal(overdueState.schedule[0].status, 'Overdue');
+    assert.equal(overdueState.schedule[0].remainingAmount, state.schedule[0].remainingAmount);
+    assert.equal(state.completedInstallmentCount, 0);
+    assert.equal(state.interestPaid, 120);
+    assert.equal(state.principalRepaid, 380);
+    assert.equal(state.outstandingPrincipal, 11620);
+    assert.equal(state.paymentHistory.length, 1);
+    assert.equal(state.paymentHistory[0].monthIndex, 0);
+
+    // Complete remainder of Installment #1
+    const inst1Rem = state.schedule[0].remainingAmount;
+    ds = applyOptimisticFinanceAction(
+      ds,
+      'recordEMIPayment',
+      {
+        emiPlanId: plan.id,
+        planName: 'Rohan Personal Loan',
+        paymentDate: '2026-04-14',
+        paymentMethod: 'UPI',
+        allocations: [{ installmentId: state.schedule[0].id, appliedAmount: inst1Rem }],
+      },
+      'p-op-3',
+      '2026-04-14'
+    );
+
+    state = computeDynamicPlanState(ds.emiPlans[0], ds.emiSchedule, ds.transactions, '2026-04-14');
+    assert.equal(state.schedule[0].status, 'Paid');
+    assert.equal(state.completedInstallmentCount, 1);
+    assert.equal(state.remainingInstallments, 5);
+
+    // Check People summary before lump-sum prepayment
+    const rohan = ds.people.find((p) => p.id === 'P002')!;
+    let summary = computePersonSummary(
+      rohan,
+      ds.transactions,
+      ds.emiPlans,
+      ds.emiSchedule,
+      ds.settings,
+      'INR',
+      '2026-04-14'
+    );
+    assert.equal(summary.totalLentDisplay, 12000);
+    assert.equal(summary.principalOutstandingDisplay, state.outstandingPrincipal);
+    assert.equal(summary.interestEarnedDisplay, 120);
+
+    // Record general Lump-sum prepayment for entire remaining principal (monthIndex = null)
+    const remainingPrin = state.outstandingPrincipal;
+    ds = applyOptimisticFinanceAction(
+      ds,
+      'recordEMIPayment',
+      {
+        emiPlanId: plan.id,
+        planName: 'Rohan Personal Loan',
+        isLumpSum: true,
+        monthIndex: null,
+        amount: remainingPrin,
+        paymentDate: '2026-04-20',
+        paymentMethod: 'Bank Transfer',
+        referenceNumber: 'NEFT-CLOSE',
+        notes: 'Early full foreclosure',
+        allocations: [],
+      },
+      'p-op-4',
+      '2026-04-20'
+    );
+
+    state = computeDynamicPlanState(ds.emiPlans[0], ds.emiSchedule, ds.transactions, '2026-04-20');
+    assert.equal(state.outstandingPrincipal, 0);
+    assert.equal(state.emiStatus, 'Completed');
+    assert.equal(ds.emiPlans[0].status, 'Completed');
+    assert.ok(state.paymentHistory.some((p) => p.monthIndex === null && p.amount === remainingPrin));
+
+    // People ledger principal outstanding must now be 0
+    summary = computePersonSummary(
+      rohan,
+      ds.transactions,
+      ds.emiPlans,
+      ds.emiSchedule,
+      ds.settings,
+      'INR',
+      '2026-04-20'
+    );
+    assert.equal(summary.principalOutstandingDisplay, 0);
+  });
+
+  it('links existing One-time Borrowing tx via attachEMIPlanToTransaction and records Expense repayments without duplicate main tx', () => {
+    let ds = createEmptyDataset();
+    ds.people.push({
+      id: 'P003',
+      name: 'Anita',
+      relationship: 'Family',
+      defaultCurrency: 'INR',
+      phone: '',
+      email: '',
+      status: 'Active',
+      notes: '',
+      customFields: {},
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    // Step 1: User adds normal Borrowing transaction
+    ds = applyOptimisticFinanceAction(
+      ds,
+      'addTransaction',
+      {
+        personId: 'P003',
+        personName: 'Anita',
+        transactionType: 'Borrowing',
+        transactionMode: 'One-time',
+        description: 'Emergency Medical Borrowing',
+        amount: 6000,
+        currency: 'INR',
+        date: '2026-02-01',
+      },
+      'b-op-1',
+      '2026-02-01'
+    );
+    assert.equal(ds.transactions.length, 1);
+    const borrowTxId = ds.transactions[0].id;
+
+    // Step 2: Attach EMI agreement via sourceTransactionId
+    ds = applyOptimisticFinanceAction(
+      ds,
+      'attachEMIPlanToTransaction',
+      {
+        sourceTransactionId: borrowTxId,
+        personId: 'P003',
+        personName: 'Anita',
+        planCategory: 'Borrowing',
+        planName: 'Repay Anita',
+        totalPrincipal: 6000,
+        calculationMethod: 'fixed_count',
+        numberOfInstallments: 3,
+        interestRate: 0,
+        currency: 'INR',
+        startDate: '2026-02-01',
+      },
+      'b-op-2',
+      '2026-02-01'
+    );
+
+    // No duplicate main transaction
+    assert.equal(ds.transactions.length, 1);
+    assert.equal(ds.transactions[0].transactionMode, 'EMI');
+    assert.equal(ds.emiPlans[0].sourceTransactionId, borrowTxId);
+    assert.equal(ds.emiPlans[0].firstDueDate, '2026-03-01');
+
+    // Step 3: Record installment #1 payment -> creates Expense transaction
+    ds = applyOptimisticFinanceAction(
+      ds,
+      'recordEMIPayment',
+      {
+        emiPlanId: ds.emiPlans[0].id,
+        planName: 'Repay Anita',
+        paymentDate: '2026-03-01',
+        allocations: [{ installmentId: ds.emiSchedule[0].id, appliedAmount: 2000 }],
+      },
+      'b-op-3',
+      '2026-03-01'
+    );
+
+    assert.equal(ds.transactions.length, 2);
+    assert.equal(ds.transactions[1].transactionType, 'Expense');
+    assert.equal(isEMIInstallmentExpenseTransaction(ds.transactions[1]), true);
+    assert.equal(isFinancedEMIPurchaseTransaction(ds.transactions[1]), false);
+
+    // Step 4: General lump-sum Borrowing repayment (Expense) must NOT be excluded as financed purchase
+    ds = applyOptimisticFinanceAction(
+      ds,
+      'recordEMIPayment',
+      {
+        emiPlanId: ds.emiPlans[0].id,
+        planName: 'Repay Anita',
+        isLumpSum: true,
+        monthIndex: null,
+        amount: 4000,
+        paymentDate: '2026-03-10',
+        allocations: [],
+      },
+      'b-op-4',
+      '2026-03-10'
+    );
+
+    assert.equal(ds.emiPlans[0].status, 'Completed');
+    const expSummary = computeExpenseSummary(ds.transactions, 'INR', (a) => a);
+    assert.equal(expSummary.actualExpenseOutflow, 6000);
+
+    const anita = ds.people.find((p) => p.id === 'P003')!;
+    const anitaSummary = computePersonSummary(
+      anita,
+      ds.transactions,
+      ds.emiPlans,
+      ds.emiSchedule,
+      ds.settings,
+      'INR',
+      '2026-03-10'
+    );
+    assert.equal(anitaSummary.totalBorrowedDisplay, 6000);
+    assert.equal(anitaSummary.borrowedOutstandingDisplay, 0);
+    assert.equal(anitaSummary.principalOutstandingDisplay, 0);
+  });
+
+  it('handles legacy/incomplete EMI plans with zero totalPrincipal safely without throwing', () => {
+    const ds = createEmptyDataset();
+    ds.emiPlans.push({
+      id: 'EMI-LEGACY-0',
+      personId: 'P001',
+      personName: 'Mac Store',
+      planName: 'Incomplete Legacy Plan',
+      planType: 'Fixed',
+      planCategory: 'Expense',
+      totalPrincipal: 0,
+      installmentAmount: 0,
+      currency: 'INR',
+      frequency: 'Monthly',
+      startDate: '2026-01-01',
+      firstDueDate: '2026-01-01',
+      dueDay: 1,
+      numberOfInstallments: 0,
+      endDate: '',
+      status: 'Active',
+      notes: '',
+      customFields: {},
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const st = computeDynamicPlanState(ds.emiPlans[0], ds.emiSchedule, ds.transactions, '2026-03-01');
+    assert.equal(st.originalPrincipal, 0);
+    assert.equal(st.schedule.length, 0);
+    assert.equal(st.emiStatus, 'Active');
+
+    const overview = computeEMIOverviewMetrics(ds.emiPlans, ds.emiSchedule, 'INR', (a) => a, '2026-03-01');
+    assert.equal(overview.activeEmiCount, 1);
+    assert.equal(overview.originalPurchaseAmount, 0);
+  });
+});
+
+

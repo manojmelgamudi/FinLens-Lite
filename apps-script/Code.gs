@@ -70,6 +70,8 @@ function dispatchFinanceAction_(action, params) {
     getEMIPlans: function() { return getEMIPlans(); },
     createEMIPlan: function() { return createEMIPlan(params); },
     createCustomEMIExpense: function() { return createCustomEMIExpense(params); },
+    createPeopleEMI: function() { return createPeopleEMI(params); },
+    attachEMIPlanToTransaction: function() { return attachEMIPlanToTransaction(params); },
     getEMISchedule: function() { return getEMISchedule(params); },
     recordEMIPayment: function() { return recordEMIPayment(params); },
     updateEMIPaymentDetails: function() { return updateEMIPaymentDetails(params); },

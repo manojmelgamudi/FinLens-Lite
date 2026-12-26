@@ -82,21 +82,20 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
     if (ok) onClose();
   };
 
-  const inputClass =
-    'w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40';
+  const inputClass = 'apple-input';
 
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
       title={editingPerson ? `Edit ${editingPerson.name}` : 'Add Person'}
-      subtitle={editingPerson ? `ID: ${editingPerson.id}` : 'Person ID is generated automatically in Google Sheets'}
+      subtitle={editingPerson ? (editingPerson.relationship || 'Update profile details') : 'Add someone to track lending and borrowing'}
       footer={
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl border border-[#E7EAF0] dark:border-[#30343D] text-sm font-medium text-[#747B8A] dark:text-[#9CA3AF]"
+            className="apple-btn-secondary"
           >
             Cancel
           </button>
@@ -104,7 +103,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
             type="submit"
             form="person-form"
             disabled={saving}
-            className="px-5 py-2.5 rounded-xl bg-brand-gradient text-sm font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-50"
+            className="apple-btn-primary"
           >
             {saving ? 'Saving...' : editingPerson ? 'Save Changes' : 'Add Person'}
           </button>
@@ -113,14 +112,14 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
     >
       <form id="person-form" onSubmit={handleSubmit} className="space-y-4 min-w-0 max-w-full">
         {error && (
-          <p className="text-xs font-medium text-[#DC2626] bg-[#DC2626]/5 rounded-xl px-3 py-2">
+          <p className="text-[13px] font-medium text-[#FF3B30] dark:text-[#FF453A] bg-[#FF3B30]/8 rounded-[12px] px-3.5 py-2.5">
             {error}
           </p>
         )}
 
         <div className="min-w-0">
-          <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
-            Full Name <span className="text-[#DC2626]">*</span>
+          <label className="apple-label">
+            Full Name <span className="text-[#FF3B30]">*</span>
           </label>
           <input
             type="text"
@@ -132,11 +131,9 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3.5">
           <div className="min-w-0">
-            <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
-              Relationship
-            </label>
+            <label className="apple-label">Relationship</label>
             <select
               value={relationship}
               onChange={(e) => setRelationship(e.target.value)}
@@ -150,9 +147,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
             </select>
           </div>
           <div className="min-w-0">
-            <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
-              Default Currency
-            </label>
+            <label className="apple-label">Default Currency</label>
             <select
               value={defaultCurrency}
               onChange={(e) => setDefaultCurrency(e.target.value)}
@@ -170,18 +165,16 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
         <button
           type="button"
           onClick={() => setShowAdvanced((s) => !s)}
-          className="text-xs font-semibold text-[#1677FF] hover:underline"
+          className="text-[13px] font-medium text-[#007AFF] dark:text-[#0A84FF] hover:opacity-80 transition"
         >
           {showAdvanced ? 'Hide optional details' : '+ Add phone, email, status & notes'}
         </button>
 
         {showAdvanced && (
-          <div className="space-y-3 pt-1 min-w-0">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-3.5 pt-1 min-w-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="min-w-0">
-                <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
-                  Phone Number
-                </label>
+                <label className="apple-label">Phone Number</label>
                 <input
                   type="tel"
                   value={phone}
@@ -191,9 +184,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
                 />
               </div>
               <div className="min-w-0">
-                <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
-                  Email
-                </label>
+                <label className="apple-label">Email</label>
                 <input
                   type="email"
                   value={email}
@@ -205,9 +196,7 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
             </div>
 
             <div className="min-w-0">
-              <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
-                Status
-              </label>
+              <label className="apple-label">Status</label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as Person['status'])}
@@ -220,15 +209,13 @@ export const PersonFormModal: React.FC<PersonFormModalProps> = ({
             </div>
 
             <div className="min-w-0">
-              <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
-                Notes
-              </label>
+              <label className="apple-label">Notes</label>
               <textarea
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Optional notes..."
-                className="w-full min-w-0 max-w-full rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2.5 text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40"
+                className="apple-textarea"
               />
             </div>
           </div>

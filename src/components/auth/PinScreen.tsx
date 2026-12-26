@@ -131,51 +131,53 @@ export const PinScreen: React.FC = () => {
     : 'Enter your PIN';
 
   const subtitleText = isSetupMode
-    ? 'Your PIN is salted and hashed on the server. Never stored in plaintext.'
+    ? 'Your PIN is salted and hashed locally on this device. Never stored in plaintext.'
     : 'Unlock to access your financial dashboard.';
 
   return (
-    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#F7F8FA] dark:bg-[#101216] px-4 py-8 pt-safe pb-safe">
-      <div className="w-full max-w-sm rounded-[24px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-7 shadow-sm">
+    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-transparent px-6 py-10 pt-safe pb-safe">
+      <div className="w-full max-w-sm">
         <div className="flex flex-col items-center text-center">
-          <BrandLogo size={64} />
+          <BrandLogo size={56} />
           <h1 className="mt-4">
             <BrandName size="xl" />
           </h1>
-          <p className="mt-1 text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF]">
+          <p className="mt-1 text-[13px] font-normal text-[#6E6E73] dark:text-[#98989D]">
             Finance, Clearly.
           </p>
 
           {!backendReady && authStatus?.adminError && (
-            <div className="mt-5 w-full rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/5 p-4 text-left space-y-2.5">
-              <div className="flex items-start gap-2 text-xs font-semibold text-[#F59E0B]">
+            <div className="mt-5 w-full rounded-[16px] border border-[#FF9F0A]/35 bg-[#FF9F0A]/8 p-4 text-left space-y-2.5">
+              <div className="flex items-start gap-2 text-[13px] font-semibold text-[#FF9F0A]">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>Backend Configuration Required</span>
+                <span>Local Storage Unavailable</span>
               </div>
-              <p className="text-xs text-[#747B8A] dark:text-[#9CA3AF] leading-relaxed">
+              <p className="text-[12px] text-[#6E6E73] dark:text-[#98989D] leading-relaxed">
                 {authStatus.adminError}
               </p>
               <button
                 type="button"
                 disabled={retrying}
                 onClick={handleRetryBackend}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E7EAF0] dark:border-[#30343D] bg-white dark:bg-[#101216] px-3 py-1.5 text-xs font-semibold text-[#171A22] dark:text-[#F8FAFC] hover:opacity-90"
+                className="apple-btn-secondary-sm"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${retrying ? 'animate-spin' : ''}`} />
-                <span>{retrying ? 'Checking...' : 'Retry Connection'}</span>
+                <span>{retrying ? 'Checking...' : 'Retry'}</span>
               </button>
             </div>
           )}
 
-          <div className="mt-6">
-            <p className="text-base font-semibold text-[#171A22] dark:text-[#F8FAFC]">{titleText}</p>
-            <p className="mt-1 text-xs text-[#747B8A] dark:text-[#9CA3AF] max-w-[260px] mx-auto">
+          <div className="mt-7">
+            <p className="text-[17px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+              {titleText}
+            </p>
+            <p className="mt-1 text-[13px] text-[#6E6E73] dark:text-[#98989D] max-w-[260px] mx-auto leading-snug">
               {subtitleText}
             </p>
           </div>
 
           {/* PIN Dot Indicators */}
-          <div className="mt-6 flex items-center justify-center gap-3.5" aria-label="PIN progress">
+          <div className="mt-6 flex items-center justify-center gap-4" aria-label="PIN progress">
             {Array.from({ length: targetLength }).map((_, idx) => {
               const filled = idx < pin.length;
               return (
@@ -183,8 +185,8 @@ export const PinScreen: React.FC = () => {
                   key={idx}
                   className={`h-3.5 w-3.5 rounded-full transition-all duration-150 ${
                     filled
-                      ? 'bg-[#1677FF] scale-110 shadow-xs shadow-[#1677FF]/40'
-                      : 'bg-[#E7EAF0] dark:bg-[#30343D]'
+                      ? 'bg-[#007AFF] dark:bg-[#0A84FF] scale-110'
+                      : 'border-[1.5px] border-[#C7C7CC] dark:border-[#48484A] bg-transparent'
                   }`}
                 />
               );
@@ -192,28 +194,28 @@ export const PinScreen: React.FC = () => {
           </div>
 
           {error && (
-            <div className="mt-4 flex items-center justify-center gap-1.5 text-xs font-medium text-[#DC2626]">
+            <div className="mt-4 flex items-center justify-center gap-1.5 text-[12px] font-medium text-[#FF3B30] dark:text-[#FF453A]">
               <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {isLocked && (
-            <p className="mt-3 text-xs font-medium text-[#F59E0B] tabular-nums">
+            <p className="mt-3 text-[12px] font-medium text-[#FF9F0A] tabular-nums">
               Locked for security. Try again in {lockSecondsLeft}s.
             </p>
           )}
         </div>
 
-        {/* Numeric Keypad */}
-        <div className="mt-7 grid grid-cols-3 gap-3 max-w-[264px] mx-auto">
+        {/* Numeric Keypad (Apple circular keys) */}
+        <div className="mt-8 grid grid-cols-3 gap-x-6 gap-y-4 max-w-[300px] mx-auto justify-items-center">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
             <button
               key={digit}
               type="button"
               disabled={keypadDisabled}
               onClick={() => handleDigit(digit)}
-              className="h-14 rounded-2xl bg-[#F7F8FA] dark:bg-[#101216] border border-[#E7EAF0] dark:border-[#30343D] text-xl font-semibold text-[#171A22] dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#232730] active:scale-95 transition tabular-nums disabled:opacity-40"
+              className="h-[74px] w-[74px] rounded-full lg-key text-[28px] font-normal text-[#1D1D1F] dark:text-[#F5F5F7] active:scale-95 transition tabular-nums disabled:opacity-35 flex items-center justify-center"
             >
               {digit}
             </button>
@@ -225,7 +227,7 @@ export const PinScreen: React.FC = () => {
             type="button"
             disabled={keypadDisabled}
             onClick={() => handleDigit('0')}
-            className="h-14 rounded-2xl bg-[#F7F8FA] dark:bg-[#101216] border border-[#E7EAF0] dark:border-[#30343D] text-xl font-semibold text-[#171A22] dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#232730] active:scale-95 transition tabular-nums disabled:opacity-40"
+            className="h-[74px] w-[74px] rounded-full lg-key text-[28px] font-normal text-[#1D1D1F] dark:text-[#F5F5F7] active:scale-95 transition tabular-nums disabled:opacity-35 flex items-center justify-center"
           >
             0
           </button>
@@ -234,10 +236,10 @@ export const PinScreen: React.FC = () => {
             type="button"
             disabled={keypadDisabled || pin.length === 0}
             onClick={handleDelete}
-            className="h-14 rounded-2xl flex items-center justify-center text-[#747B8A] dark:text-[#9CA3AF] hover:bg-slate-100 dark:hover:bg-[#232730] active:scale-95 transition disabled:opacity-30"
+            className="h-[74px] w-[74px] rounded-full flex items-center justify-center text-[#6E6E73] dark:text-[#98989D] hover:bg-[#F5F5F7] dark:hover:bg-[#2C2C2E] active:scale-95 transition disabled:opacity-30"
             aria-label="Delete digit"
           >
-            <Delete className="w-6 h-6" />
+            <Delete className="w-[26px] h-[26px]" strokeWidth={1.75} />
           </button>
         </div>
 
@@ -245,7 +247,7 @@ export const PinScreen: React.FC = () => {
           type="button"
           disabled={keypadDisabled || pin.length < 4}
           onClick={() => handleSubmit(pin)}
-          className="mt-6 w-full h-12 rounded-xl bg-brand-gradient text-sm font-semibold text-white flex items-center justify-center gap-2 shadow-sm hover:opacity-95 active:scale-[0.98] transition disabled:opacity-40"
+          className="mt-7 w-full apple-btn-primary h-12 text-[15px] disabled:opacity-35"
         >
           <LockKeyhole className="w-4 h-4" />
           <span>{submitting ? 'Verifying...' : isSetupMode ? (step === 'create' ? 'Continue' : 'Save & Unlock') : 'Unlock'}</span>

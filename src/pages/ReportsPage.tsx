@@ -85,7 +85,6 @@ export const ReportsPage: React.FC = () => {
             'Date',
             'Title',
             'Account / Person',
-            'Category',
             'Mode',
             'Counting Rule',
             'Amount',
@@ -102,7 +101,6 @@ export const ReportsPage: React.FC = () => {
                 t.date ? formatDateDisplay(t.date, dataset.settings.dateFormat) : 'Undated',
                 getTransactionDisplayTitle(t, dataset.emiPlans, dataset.emiSchedule, dataset.transactions),
                 t.personName || 'Personal Expense',
-                t.category || 'Expense',
                 t.transactionMode,
                 financedParent
                   ? 'Financed Purchase (Excluded from cash outflow)'
@@ -119,7 +117,6 @@ export const ReportsPage: React.FC = () => {
               'TOTAL',
               '',
               'Actual Expenses Paid (Excl. Double-Counted Financed EMIs)',
-              '',
               '',
               '',
               `EMI Paid: ${formatCurrency(expSummary.emiInstallmentsPaid, displayCurrency, numFmt)}`,
@@ -254,13 +251,12 @@ export const ReportsPage: React.FC = () => {
       case 'investment_report':
         return {
           title: 'Investment Portfolio Report',
-          headers: ['ID', 'Name', 'Category', 'Date', 'Invested', 'Currency', 'Current Value', 'Val. Currency'],
+          headers: ['ID', 'Name', 'Date', 'Invested', 'Currency', 'Current Value', 'Val. Currency'],
           rows: dataset.investments
             .filter((i) => i.status !== 'Archived' && inDates(i.investmentDate))
             .map((i) => [
               i.id,
               i.name,
-              i.category,
               formatDateDisplay(i.investmentDate, dataset.settings.dateFormat),
               String(i.amountInvested),
               i.currency,
@@ -334,7 +330,7 @@ export const ReportsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => downloadCSV(`${reportType}.csv`, reportData.headers, reportData.rows)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E7EAF0] dark:border-[#30343D] bg-white dark:bg-[#1A1D24] px-3.5 py-2 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 rounded-xl border lg-well px-3.5 py-2 text-xs font-semibold hover:bg-black/[0.04] dark:hover:bg-white/[0.08] transition"
           >
             <Download className="w-3.5 h-3.5" />
             Export CSV
@@ -342,7 +338,7 @@ export const ReportsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => exportFullWorkbookXLSX(dataset)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E7EAF0] dark:border-[#30343D] bg-white dark:bg-[#1A1D24] px-3.5 py-2 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 rounded-xl border lg-well px-3.5 py-2 text-xs font-semibold hover:bg-black/[0.04] dark:hover:bg-white/[0.08] transition"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-[#16A34A]" />
             Export Excel
@@ -373,7 +369,7 @@ export const ReportsPage: React.FC = () => {
           <select
             value={reportType}
             onChange={(e) => setReportType(e.target.value as ReportType)}
-            className="no-auto-chevron w-full appearance-none rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] pl-4 pr-9 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
+            className="no-auto-chevron w-full appearance-none rounded-full lg-well border pl-4 pr-9 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30 cursor-pointer"
           >
             <option value="person_receivables">Person-wise Receivables</option>
             <option value="monthly_expenses">Monthly Expense &amp; EMI Payments</option>
@@ -392,29 +388,37 @@ export const ReportsPage: React.FC = () => {
         <div className="grid grid-cols-1 sm:flex items-center gap-2 text-xs min-w-0">
           <input
             type="date"
+            max={todayISO}
             value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            className="min-w-0 flex-1 rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+            onChange={(e) => {
+              const next = e.target.value;
+              setDateFrom(next && next > todayISO ? todayISO : next);
+            }}
+            className="min-w-0 flex-1 h-11 rounded-full lg-well border px-3.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
           />
           <span className="text-[#747B8A] text-center shrink-0">to</span>
           <input
             type="date"
+            max={todayISO}
             value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            className="min-w-0 flex-1 rounded-full bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] px-3.5 py-2.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
+            onChange={(e) => {
+              const next = e.target.value;
+              setDateTo(next && next > todayISO ? todayISO : next);
+            }}
+            className="min-w-0 flex-1 h-11 rounded-full lg-well border px-3.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[#1677FF]/30"
           />
         </div>
       </div>
 
       {/* Table */}
-      <div className="rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-5 shadow-xs overflow-x-auto">
+      <div className="apple-card p-5 overflow-x-auto">
         <h3 className="text-base font-semibold mb-4">{reportData.title}</h3>
         {reportData.rows.length === 0 ? (
           <p className="py-8 text-center text-xs text-[#747B8A]">No records found for this report.</p>
         ) : (
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#E7EAF0] dark:border-[#30343D] text-[#747B8A]">
+              <tr className="border-b border-[#E5E5EA]/70 dark:border-white/[0.1] text-[#747B8A]">
                 {reportData.headers.map((h, idx) => (
                   <th key={`${h}-${idx}`} className="py-2.5 pr-4 font-semibold whitespace-nowrap">
                     {h}
@@ -422,7 +426,7 @@ export const ReportsPage: React.FC = () => {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E7EAF0] dark:divide-[#30343D]">
+            <tbody className="divide-y divide-[#E5E5EA]/70 dark:divide-white/[0.08]">
               {reportData.rows.map((row, rIdx) => (
                 <tr key={rIdx}>
                   {row.map((cell, cIdx) => (

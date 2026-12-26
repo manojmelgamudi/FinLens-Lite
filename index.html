@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>FinLens — Finance, Clearly.</title>
-    <meta name="description" content="FinLens — Finance, Clearly. Apple-inspired personal finance, lending, EMI, investment, and debt manager backed by Google Sheets and Google Apps Script." />
+    <meta name="description" content="FinLens — Finance, Clearly. Apple-inspired personal finance, lending, EMI, investment, and debt manager stored locally on your device." />
     <meta property="og:title" content="FinLens — Finance, Clearly." />
-    <meta property="og:description" content="FinLens — Finance, Clearly. Apple-inspired personal finance, lending, EMI, investment, and debt manager backed by Google Sheets and Google Apps Script." />
+    <meta property="og:description" content="FinLens — Finance, Clearly. Apple-inspired personal finance, lending, EMI, investment, and debt manager stored locally on your device." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#F7F8FA" />
+    <meta name="theme-color" content="#000000" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -22,20 +22,22 @@
     <script>
       (function () {
         try {
-          var mode = localStorage.getItem('pf_theme_mode_v1') || 'light';
+          var userSelected = localStorage.getItem('pf_theme_user_selected_v1') === '1';
+          var savedMode = localStorage.getItem('pf_theme_mode_v1');
+          var mode = userSelected && savedMode ? savedMode : 'dark';
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
           var useDark = mode === 'dark' || (mode === 'system' && prefersDark);
           var root = document.documentElement;
           root.classList.toggle('dark', useDark);
           root.style.colorScheme = useDark ? 'dark' : 'light';
-          root.style.backgroundColor = useDark ? '#101216' : '#F7F8FA';
+          root.style.backgroundColor = useDark ? '#000000' : '#F5F5F7';
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', useDark ? '#101216' : '#F7F8FA');
+          if (meta) meta.setAttribute('content', useDark ? '#000000' : '#F5F5F7');
         } catch (e) {}
       })();
     </script>
   </head>
-  <body class="bg-[#F7F8FA] text-[#171A22] dark:bg-[#101216] dark:text-[#F8FAFC] antialiased selection:bg-[#1677FF]/20 selection:text-[#1677FF]">
+  <body class="bg-[#F5F5F7] text-[#1D1D1F] dark:bg-[#000000] dark:text-[#F5F5F7] antialiased selection:bg-[#007AFF]/20 selection:text-[#007AFF] dark:selection:bg-[#0A84FF]/30 dark:selection:text-[#0A84FF]">
     <div id="root"></div>
     <script type="module" src="./src/main.tsx"></script>
   </body>

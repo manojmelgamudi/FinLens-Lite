@@ -13,23 +13,36 @@ import {
 } from '../types/finance';
 import {
   addMonthsWithDueDay,
+  computeDynamicPlanState,
   computeEMIOverviewMetrics,
   computeExpenseSummary,
   computeInstallmentStatus,
+  computePaymentSplit,
   generateCustomEMISchedule,
   getTodayISO,
+  hydrateEMIPlan,
   isEMIInstallmentExpenseTransaction,
   isFinancedEMIPurchaseTransaction,
+  resolveFirstEMIDueDate,
   roundCurrency,
 } from './customEmi';
+import {
+  getLendingModulePersonIds,
+  isLendingModulePerson,
+  isLendingModuleTransaction,
+} from './lending';
 
 export {
+  computeDynamicPlanState,
   computeEMIOverviewMetrics,
   computeExpenseSummary,
   computeInstallmentStatus,
+  computePaymentSplit,
   getTodayISO,
+  hydrateEMIPlan,
   isEMIInstallmentExpenseTransaction,
   isFinancedEMIPurchaseTransaction,
+  resolveFirstEMIDueDate,
   roundCurrency,
 };
 
@@ -188,10 +201,14 @@ export function computePersonSummary(
   allInstallments: EMIInstallment[],
   settings: AppSettings,
   displayCurrency: CurrencyCode = settings.defaultCurrency,
-  todayISO: string = getTodayISO()
+  todayISO: string = getTodayISO(),
+  lendingPersonIds?: Set<string>
 ): PersonFinancialSummary {
   const activeTx = allTransactions.filter(
-    (t) => t.personId === person.id && t.status === 'Active'
+    (t) =>
+      t.personId === person.id &&
+      t.status === 'Active' &&
+      !isLendingModuleTransaction(t, lendingPersonIds)
   );
 
   const rates = settings.exchangeRatesToINR || DEFAULT_EXCHANGE_RATES_TO_INR;
@@ -202,12 +219,19 @@ export function computePersonSummary(
   const interestEarnedByCurrency: Record<string, number> = {};
   const interestPaidByCurrency: Record<string, number> = {};
 
+  const totalBorrowedByCurrency: Record<string, number> = {};
+  const borrowedRepaidByCurrency: Record<string, number> = {};
+
   let totalLentDisplay = 0;
   let totalRepaidDisplay = 0;
   let principalReductionDisplay = 0;
   let interestEarnedDisplay = 0;
   let interestPaidDisplay = 0;
+  let totalBorrowedDisplay = 0;
+  let totalBorrowedRepaidDisplay = 0;
   let hasReconciliationNote = false;
+
+  const planById = new Map<string, EMIPlan>(allEmiPlans.map((p) => [p.id, p]));
 
   for (const tx of activeTx) {
     const cur = tx.currency || person.defaultCurrency || 'INR';
@@ -227,9 +251,60 @@ export function computePersonSummary(
         totalLentDisplay += converted;
         break;
       }
+      case 'Borrowing': {
+        totalBorrowedByCurrency[cur] = roundCurrency((totalBorrowedByCurrency[cur] || 0) + amt);
+        totalBorrowedDisplay += converted;
+        break;
+      }
       case 'Repayment': {
         principalRepaidByCurrency[cur] = roundCurrency((principalRepaidByCurrency[cur] || 0) + amt);
         totalRepaidDisplay += converted;
+        break;
+      }
+      case 'Income': {
+        const hasPrinComp =
+          tx.customFields?.principalComponent !== undefined &&
+          Number.isFinite(Number(tx.customFields.principalComponent));
+        const prinComp = hasPrinComp ? Math.max(0, Number(tx.customFields.principalComponent)) : amt;
+        const intComp =
+          tx.customFields?.interestComponent !== undefined &&
+          Number.isFinite(Number(tx.customFields.interestComponent))
+            ? Math.max(0, Number(tx.customFields.interestComponent))
+            : 0;
+
+        principalRepaidByCurrency[cur] = roundCurrency(
+          (principalRepaidByCurrency[cur] || 0) + prinComp
+        );
+        totalRepaidDisplay += convertCurrency(prinComp, cur, displayCurrency, rates);
+
+        if (intComp > 0) {
+          interestEarnedByCurrency[cur] = roundCurrency(
+            (interestEarnedByCurrency[cur] || 0) + intComp
+          );
+          interestPaidByCurrency[cur] = roundCurrency(
+            (interestPaidByCurrency[cur] || 0) + intComp
+          );
+          const convInt = convertCurrency(intComp, cur, displayCurrency, rates);
+          interestEarnedDisplay += convInt;
+          interestPaidDisplay += convInt;
+        }
+        break;
+      }
+      case 'Expense': {
+        const linkedPlan = tx.emiPlanId ? planById.get(tx.emiPlanId) : undefined;
+        const isBorrowingRepayment =
+          tx.customFields?.emiLoanRole === 'Borrowing' ||
+          linkedPlan?.planCategory === 'Borrowing';
+        if (isBorrowingRepayment) {
+          const hasPrinComp =
+            tx.customFields?.principalComponent !== undefined &&
+            Number.isFinite(Number(tx.customFields.principalComponent));
+          const prinComp = hasPrinComp ? Math.max(0, Number(tx.customFields.principalComponent)) : amt;
+          borrowedRepaidByCurrency[cur] = roundCurrency(
+            (borrowedRepaidByCurrency[cur] || 0) + prinComp
+          );
+          totalBorrowedRepaidDisplay += convertCurrency(prinComp, cur, displayCurrency, rates);
+        }
         break;
       }
       case 'Interest Adjustment': {
@@ -279,21 +354,36 @@ export function computePersonSummary(
     principalOutstandingByCurrency[cur] = roundCurrency(Math.max(0, lent - repaid - reduced));
   }
 
+  const borrowedOutstandingByCurrency: Record<string, number> = {};
+  const borrowedCurrencies = new Set([
+    ...Object.keys(totalBorrowedByCurrency),
+    ...Object.keys(borrowedRepaidByCurrency),
+  ]);
+  for (const cur of borrowedCurrencies) {
+    const borrowed = totalBorrowedByCurrency[cur] || 0;
+    const repaid = borrowedRepaidByCurrency[cur] || 0;
+    borrowedOutstandingByCurrency[cur] = roundCurrency(Math.max(0, borrowed - repaid));
+  }
+
   const principalOutstandingDisplay = roundCurrency(
     Math.max(0, totalLentDisplay - totalRepaidDisplay - principalReductionDisplay)
   );
   const interestOutstandingDisplay = roundCurrency(
     Math.max(0, interestEarnedDisplay - interestPaidDisplay)
   );
+  const borrowedOutstandingDisplay = roundCurrency(
+    Math.max(0, totalBorrowedDisplay - totalBorrowedRepaidDisplay)
+  );
 
-  // EMI Status
+  // Dynamic EMI Status
   const personPlans = allEmiPlans.filter(
     (p) => p.personId === person.id && p.status !== 'Cancelled'
   );
-  const activePlans = personPlans.filter((p) => p.status === 'Active');
-  const personInstallments = allInstallments
-    .filter((i) => i.personId === person.id)
-    .map((i) => ({ ...i, status: computeInstallmentStatus(i, todayISO) }));
+  const planStates = personPlans.map((p) =>
+    computeDynamicPlanState(p, allInstallments, allTransactions, todayISO)
+  );
+  const activePlans = planStates.filter((st) => st.emiStatus === 'Active');
+  const personInstallments = planStates.flatMap((st) => st.schedule);
 
   const pendingOrOverdue = personInstallments
     .filter(
@@ -327,6 +417,11 @@ export function computePersonSummary(
     interestOutstandingDisplay,
     totalLentByCurrency,
     principalOutstandingByCurrency,
+    totalBorrowedDisplay: roundCurrency(totalBorrowedDisplay),
+    totalBorrowedRepaidDisplay: roundCurrency(totalBorrowedRepaidDisplay),
+    borrowedOutstandingDisplay,
+    totalBorrowedByCurrency,
+    borrowedOutstandingByCurrency,
     activeEmiPlansCount: activePlans.length,
     nextEmiDueDate: nextInstallment ? nextInstallment.dueDate : null,
     nextEmiAmount: nextInstallment ? nextInstallment.remainingAmount : null,
@@ -541,7 +636,10 @@ export function computeDashboardSummary(
   todayISO: string = getTodayISO()
 ) {
   const rates = dataset.settings.exchangeRatesToINR || DEFAULT_EXCHANGE_RATES_TO_INR;
-  const activePeople = dataset.people.filter((p) => p.status !== 'Archived');
+  const lendingPersonIds = getLendingModulePersonIds(dataset.people);
+  const activePeople = dataset.people.filter(
+    (p) => p.status !== 'Archived' && !isLendingModulePerson(p)
+  );
 
   const personSummaries = activePeople.map((person) =>
     computePersonSummary(
@@ -551,7 +649,8 @@ export function computeDashboardSummary(
       dataset.emiSchedule,
       dataset.settings,
       displayCurrency,
-      todayISO
+      todayISO,
+      lendingPersonIds
     )
   );
 
@@ -581,17 +680,21 @@ export function computeDashboardSummary(
   const investmentMetrics = computeInvestmentMetrics(dataset.investments, displayCurrency, rates);
   const debtMetrics = computeDebtMetrics(dataset.debts, displayCurrency, rates);
 
+  const nonCancelledPlanStates = dataset.emiPlans
+    .filter((p) => p.status !== 'Cancelled')
+    .map((p) => computeDynamicPlanState(p, dataset.emiSchedule, dataset.transactions, todayISO));
+  const dynamicSchedule = nonCancelledPlanStates.flatMap((st) => st.schedule);
+
   const currentMonth = todayISO.slice(0, 7);
   const emiSummary = computeMonthlyEMISummary(
-    dataset.emiSchedule,
+    dynamicSchedule,
     currentMonth,
     displayCurrency,
     rates,
     todayISO
   );
 
-  const upcomingInstallments = dataset.emiSchedule
-    .map((i) => ({ ...i, status: computeInstallmentStatus(i, todayISO) }))
+  const upcomingInstallments = dynamicSchedule
     .filter(
       (i) =>
         i.status === 'Upcoming' ||
@@ -604,15 +707,22 @@ export function computeDashboardSummary(
     .slice(0, 5);
 
   const filteredTransactions = dataset.transactions
-    .filter((t) => t.status === 'Active' && isDateInRange(t.date, dateFilter, todayISO))
+    .filter(
+      (t) =>
+        t.status === 'Active' &&
+        !isLendingModuleTransaction(t, lendingPersonIds) &&
+        isDateInRange(t.date, dateFilter, todayISO)
+    )
     .sort((a, b) => (b.date || b.createdAt || '').localeCompare(a.date || a.createdAt || ''));
 
   const recentActivity = (filteredTransactions.length > 0
     ? filteredTransactions
-    : dataset.transactions.filter((t) => t.status === 'Active')
+    : dataset.transactions.filter(
+        (t) => t.status === 'Active' && !isLendingModuleTransaction(t, lendingPersonIds)
+      )
   ).slice(0, 8);
 
-  const activeEmiPlansCount = dataset.emiPlans.filter((p) => p.status === 'Active').length;
+  const activeEmiPlansCount = nonCancelledPlanStates.filter((s) => s.emiStatus === 'Active').length;
 
   return {
     totalReceivablesDisplay,

@@ -3,24 +3,29 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import { useTheme } from './hooks/useTheme';
-import { EMIInstallment, EMIPlan, Person, Transaction } from './types/finance';
+import { usePWANotifications } from './hooks/usePWANotifications';
+import { Person, Transaction } from './types/finance';
 import { PinScreen } from './components/auth/PinScreen';
 import { BrandLogo, BrandName } from './components/common/BrandLogo';
-import { AppShell, NavSection } from './components/layout/AppShell';
+import { AppShell, NavSection, QuickAddTarget } from './components/layout/AppShell';
 import { GlobalSearchModal, SearchNavTarget } from './components/common/GlobalSearchModal';
 import { PersonFormModal } from './components/modals/PersonFormModal';
 import { TransactionModal } from './components/modals/TransactionModal';
-import { EMIPlanModal } from './components/modals/EMIPlanModal';
-import { EMIPaymentModal } from './components/modals/EMIPaymentModal';
-import { EMIScheduleModal } from './components/modals/EMIScheduleModal';
+import { PeopleAgreementModal } from './components/modals/PeopleAgreementModal';
+import { AgreementDetailModal } from './components/modals/AgreementDetailModal';
+import { TransactionDetailsModal } from './components/modals/TransactionDetailsModal';
+import { TransactionOverviewModal } from './components/modals/TransactionOverviewModal';
+import { UnifiedTransactionRow } from './utils/unifiedTransactions';
 import { DashboardPage } from './pages/DashboardPage';
 import { PeoplePage } from './pages/PeoplePage';
 import { PersonProfilePage } from './pages/PersonProfilePage';
 import { TransactionsPage } from './pages/TransactionsPage';
-import { EMITrackerPage } from './pages/EMITrackerPage';
+import { ExpenseTrackerPage } from './pages/ExpenseTrackerPage';
 import { InvestmentsPage } from './pages/InvestmentsPage';
 import { DebtsPage } from './pages/DebtsPage';
-import { ReportsPage } from './pages/ReportsPage';
+import { LendingPage } from './pages/LendingPage';
+import { FinancialNotesPage } from './pages/FinancialNotesPage';
+import { RemindersPage } from './pages/RemindersPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 const MainAppContent: React.FC = () => {
@@ -29,10 +34,12 @@ const MainAppContent: React.FC = () => {
     authLoading,
     isAuthenticated,
     hasDataLoaded,
+    dataset,
     backendError,
     syncNow,
     toasts,
     dismissToast,
+    pushToast,
   } = useFinance();
 
   const [section, setSection] = useState<NavSection>('home');
@@ -47,17 +54,44 @@ const MainAppContent: React.FC = () => {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [txDefaultPersonId, setTxDefaultPersonId] = useState<string | undefined>(undefined);
 
-  const [emiPlanModalOpen, setEmiPlanModalOpen] = useState(false);
-  const [emiDefaultPersonId, setEmiDefaultPersonId] = useState<string | undefined>(undefined);
+  const [agreementModalOpen, setAgreementModalOpen] = useState(false);
+  const [agreementDefaultPersonId, setAgreementDefaultPersonId] = useState<string | undefined>(undefined);
 
-  const [paymentInstallment, setPaymentInstallment] = useState<EMIInstallment | null>(null);
-  const [schedulePlan, setSchedulePlan] = useState<EMIPlan | null>(null);
-  const [selectedEmiPlanId, setSelectedEmiPlanId] = useState<string | null>(null);
+  const [selectedAgreementId, setSelectedAgreementId] = useState<string | null>(null);
+  const [focusOccurrenceId, setFocusOccurrenceId] = useState<string | null>(null);
+  const [overviewRow, setOverviewRow] = useState<UnifiedTransactionRow | null>(null);
+  const [viewingTx, setViewingTx] = useState<Transaction | null>(null);
+
+  const [lendingAddKey, setLendingAddKey] = useState(0);
+  const [investmentAddKey, setInvestmentAddKey] = useState(0);
+  const [debtAddKey, setDebtAddKey] = useState(0);
+  const [expenseAddKey, setExpenseAddKey] = useState(0);
+  const [expenseInitialTab, setExpenseInitialTab] = useState<'all' | 'expense' | 'income' | 'recurring' | undefined>(undefined);
+  const [focusExpenseId, setFocusExpenseId] = useState<string | null>(null);
+
+  usePWANotifications({
+    active: isAuthenticated && hasDataLoaded,
+    dataset,
+    pushToast,
+    onOpenAgreement: (agreementId, occurrenceId) => {
+      setFocusOccurrenceId(occurrenceId || null);
+      setSelectedAgreementId(agreementId);
+    },
+    onOpenReminders: () => {
+      setSection('reminders');
+      setSelectedPersonId(null);
+    },
+    onOpenExpenses: () => {
+      setExpenseInitialTab('recurring');
+      setSection('expenses');
+      setSelectedPersonId(null);
+    },
+  });
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#F7F8FA] dark:bg-[#101216] text-xs text-[#747B8A]">
-        <BrandLogo size={56} />
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-transparent text-[13px] text-[#86868B] dark:text-[#8E8E93]">
+        <BrandLogo size={52} />
         <BrandName size="lg" />
         <span>Initializing...</span>
       </div>
@@ -74,26 +108,27 @@ const MainAppContent: React.FC = () => {
     if (next !== 'people') {
       setSelectedPersonId(null);
     }
-    if (next !== 'emi') {
-      setSelectedEmiPlanId(null);
-    }
   };
 
   const handleSearchNavigate = (target: SearchNavTarget) => {
     if (target.page === 'person') {
       setSection('people');
       setSelectedPersonId(target.personId);
+    } else if (target.page === 'agreement') {
+      setSection('people');
+      setSelectedPersonId(target.personId);
+      setFocusOccurrenceId(null);
+      setSelectedAgreementId(target.agreementId);
     } else if (target.page === 'transactions') {
       setSection('transactions');
       setSelectedPersonId(null);
-    } else if (target.page === 'emi') {
-      setSection('emi');
-      setSelectedPersonId(null);
-      setSelectedEmiPlanId(target.highlightPlanId || null);
     } else if (target.page === 'investments') {
       setSection('investments');
     } else if (target.page === 'debts') {
       setSection('debts');
+    } else if (target.page === 'lending') {
+      setSection('lending');
+      setSelectedPersonId(null);
     }
   };
 
@@ -109,6 +144,41 @@ const MainAppContent: React.FC = () => {
     setTxModalOpen(true);
   };
 
+  const openAddAgreement = (personId?: string) => {
+    setAgreementDefaultPersonId(personId);
+    setAgreementModalOpen(true);
+  };
+
+  const openAgreementDetail = (agreementId: string, occurrenceId?: string) => {
+    setFocusOccurrenceId(occurrenceId || null);
+    setSelectedAgreementId(agreementId);
+  };
+
+  const handleViewFromOverview = (row: UnifiedTransactionRow) => {
+    setOverviewRow(null);
+    if (row.agreementId) {
+      openAgreementDetail(row.agreementId, row.occurrenceId);
+    } else if (row.source === 'expense' && row.expenseEntryId) {
+      setExpenseInitialTab(
+        row.visualKind === 'Income'
+          ? 'income'
+          : row.visualKind === 'Recurring'
+          ? 'recurring'
+          : 'expense'
+      );
+      setFocusExpenseId(row.expenseEntryId);
+      handleNavigate('expenses');
+    } else if (row.rawTx) {
+      setViewingTx(row.rawTx);
+    } else if (row.source === 'investment') {
+      handleNavigate('investments');
+    } else if (row.source === 'debt') {
+      handleNavigate('debts');
+    } else {
+      handleNavigate('transactions');
+    }
+  };
+
   const openAddPerson = () => {
     setEditingPerson(null);
     setPersonModalOpen(true);
@@ -119,12 +189,26 @@ const MainAppContent: React.FC = () => {
     setPersonModalOpen(true);
   };
 
-  const openNewEMIPlan = (personId?: string) => {
-    setEmiDefaultPersonId(personId);
-    setEmiPlanModalOpen(true);
-  };
-
   const hasFatalBackendError = Boolean(backendError && !hasDataLoaded && section !== 'settings');
+
+  const handleQuickAdd = (target: QuickAddTarget) => {
+    if (target === 'expenses') {
+      setExpenseInitialTab('all');
+      handleNavigate('expenses');
+      setExpenseAddKey((k) => k + 1);
+    } else if (target === 'people') {
+      openAddAgreement(selectedPersonId || undefined);
+    } else if (target === 'lending') {
+      handleNavigate('lending');
+      setLendingAddKey((k) => k + 1);
+    } else if (target === 'investments') {
+      handleNavigate('investments');
+      setInvestmentAddKey((k) => k + 1);
+    } else if (target === 'debts') {
+      handleNavigate('debts');
+      setDebtAddKey((k) => k + 1);
+    }
+  };
 
   return (
     <>
@@ -132,25 +216,37 @@ const MainAppContent: React.FC = () => {
         activeSection={section}
         onNavigate={handleNavigate}
         onOpenSearch={() => setSearchOpen(true)}
-        onOpenAdd={() => openAddTransaction(selectedPersonId || undefined)}
+        onOpenAdd={() =>
+          section === 'expenses'
+            ? setExpenseAddKey((k) => k + 1)
+            : section === 'transactions'
+            ? openAddTransaction()
+            : openAddAgreement(selectedPersonId || undefined)
+        }
+        onQuickAdd={handleQuickAdd}
+        onOpenAgreement={openAgreementDetail}
+        onOpenExpenses={(expTab) => {
+          setExpenseInitialTab(expTab || 'recurring');
+          handleNavigate('expenses');
+        }}
       >
         {hasFatalBackendError ? (
           <div className="py-8 max-w-xl mx-auto">
-            <div className="rounded-[20px] bg-white dark:bg-[#1A1D24] border border-[#F59E0B]/40 p-6 space-y-3 shadow-sm">
-              <div className="flex items-center gap-2.5 text-sm font-semibold text-[#F59E0B]">
+            <div className="apple-card border-[#FF9F0A]/40 p-6 space-y-3">
+              <div className="flex items-center gap-2.5 text-[15px] font-semibold text-[#FF9F0A]">
                 <AlertTriangle className="w-5 h-5 shrink-0" />
-                <span>Administrator Backend Configuration Error</span>
+                <span>Local Storage Error</span>
               </div>
-              <p className="text-sm text-[#747B8A] dark:text-[#9CA3AF] leading-relaxed">
+              <p className="text-[14px] text-[#6E6E73] dark:text-[#98989D] leading-relaxed">
                 {backendError}
               </p>
               <button
                 type="button"
                 onClick={() => syncNow()}
-                className="inline-flex items-center gap-2 rounded-xl bg-brand-gradient px-4 py-2 text-xs font-semibold text-white"
+                className="apple-btn-primary-sm"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Retry Connection
+                <span>Reload Local Data</span>
               </button>
             </div>
           </div>
@@ -165,12 +261,13 @@ const MainAppContent: React.FC = () => {
             >
               {section === 'home' && (
                 <DashboardPage
-                  onOpenAddTransaction={() => openAddTransaction()}
+                  onOpenAddTransaction={() => openAddAgreement()}
                   onOpenPerson={(pid) => {
                     setSection('people');
                     setSelectedPersonId(pid);
                   }}
-                  onPayInstallment={(inst) => setPaymentInstallment(inst)}
+                  onOpenAgreement={openAgreementDetail}
+                  onPreviewTransaction={(row) => setOverviewRow(row)}
                   onNavigateTab={(tab) => handleNavigate(tab)}
                 />
               )}
@@ -179,6 +276,7 @@ const MainAppContent: React.FC = () => {
                 <PeoplePage
                   onSelectPerson={(pid) => setSelectedPersonId(pid)}
                   onAddPerson={openAddPerson}
+                  onAddAgreement={openAddAgreement}
                   onEditPerson={openEditPerson}
                 />
               )}
@@ -188,14 +286,8 @@ const MainAppContent: React.FC = () => {
                   personId={selectedPersonId}
                   onBack={() => setSelectedPersonId(null)}
                   onEditPerson={openEditPerson}
-                  onAddTransaction={(pid) => openAddTransaction(pid)}
-                  onEditTransaction={openEditTransaction}
-                  onAddEMIPlan={(pid) => openNewEMIPlan(pid)}
-                  onViewEMISchedule={(plan) => {
-                    setSelectedEmiPlanId(plan.id);
-                    setSection('emi');
-                    setSelectedPersonId(null);
-                  }}
+                  onAddAgreement={openAddAgreement}
+                  onOpenAgreement={openAgreementDetail}
                 />
               )}
 
@@ -207,21 +299,40 @@ const MainAppContent: React.FC = () => {
                     setSection('people');
                     setSelectedPersonId(pid);
                   }}
+                  onPreviewTransaction={(row) => setOverviewRow(row)}
                 />
               )}
 
-              {section === 'emi' && (
-                <EMITrackerPage
-                  onCreatePlan={() => openNewEMIPlan()}
-                  onPayInstallment={(inst) => setPaymentInstallment(inst)}
-                  selectedPlanId={selectedEmiPlanId}
-                  onSelectPlan={(pid) => setSelectedEmiPlanId(pid)}
+              {section === 'expenses' && (
+                <ExpenseTrackerPage
+                  initialTab={expenseInitialTab}
+                  autoOpenAddKey={expenseAddKey}
+                  onAutoOpenHandled={() => setExpenseAddKey(0)}
+                  focusEntryId={focusExpenseId}
+                  onFocusHandled={() => setFocusExpenseId(null)}
                 />
               )}
 
-              {section === 'investments' && <InvestmentsPage />}
-              {section === 'debts' && <DebtsPage />}
-              {section === 'reports' && <ReportsPage />}
+              {section === 'investments' && (
+                <InvestmentsPage
+                  autoOpenAddKey={investmentAddKey}
+                  onAutoOpenHandled={() => setInvestmentAddKey(0)}
+                />
+              )}
+              {section === 'debts' && (
+                <DebtsPage
+                  autoOpenAddKey={debtAddKey}
+                  onAutoOpenHandled={() => setDebtAddKey(0)}
+                />
+              )}
+              {section === 'lending' && (
+                <LendingPage
+                  autoOpenAddKey={lendingAddKey}
+                  onAutoOpenHandled={() => setLendingAddKey(0)}
+                />
+              )}
+              {section === 'notes' && <FinancialNotesPage />}
+              {section === 'reminders' && <RemindersPage />}
               {section === 'settings' && <SettingsPage onAddPerson={openAddPerson} />}
             </motion.div>
           </AnimatePresence>
@@ -246,48 +357,63 @@ const MainAppContent: React.FC = () => {
         onClose={() => setTxModalOpen(false)}
         editingTransaction={editingTx}
         defaultPersonId={txDefaultPersonId}
-        onOpenNewEMIPlan={(pid) => openNewEMIPlan(pid)}
-        onSelectInstallmentForPayment={(inst) => setPaymentInstallment(inst)}
       />
 
-      <EMIPlanModal
-        open={emiPlanModalOpen}
-        onClose={() => setEmiPlanModalOpen(false)}
-        defaultPersonId={emiDefaultPersonId}
+      <PeopleAgreementModal
+        open={agreementModalOpen}
+        onClose={() => setAgreementModalOpen(false)}
+        defaultPersonId={agreementDefaultPersonId}
       />
 
-      <EMIPaymentModal
-        open={Boolean(paymentInstallment)}
-        onClose={() => setPaymentInstallment(null)}
-        installment={paymentInstallment}
+      <AgreementDetailModal
+        open={Boolean(selectedAgreementId)}
+        onClose={() => {
+          setSelectedAgreementId(null);
+          setFocusOccurrenceId(null);
+        }}
+        agreementId={selectedAgreementId}
+        focusOccurrenceId={focusOccurrenceId}
       />
 
-      <EMIScheduleModal
-        open={Boolean(schedulePlan)}
-        onClose={() => setSchedulePlan(null)}
-        plan={schedulePlan}
-        onPayInstallment={(inst) => {
-          setSchedulePlan(null);
-          setPaymentInstallment(inst);
+      <TransactionOverviewModal
+        row={overviewRow}
+        onClose={() => setOverviewRow(null)}
+        onViewTransaction={handleViewFromOverview}
+      />
+
+      <TransactionDetailsModal
+        open={Boolean(viewingTx)}
+        onClose={() => setViewingTx(null)}
+        transaction={viewingTx}
+        onEditTransaction={(tx) => {
+          setViewingTx(null);
+          openEditTransaction(tx);
         }}
       />
 
       {/* Toast Notifications */}
-      <div className="fixed bottom-20 lg:bottom-6 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none no-print">
+      <div className="fixed bottom-24 lg:bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-full sm:max-w-sm z-[60] flex flex-col items-stretch sm:items-end gap-2 pointer-events-none no-print">
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-medium shadow-lg border ${
+            role="status"
+            aria-live="polite"
+            className={`pointer-events-auto w-full sm:w-auto max-w-full flex items-center justify-between gap-3 rounded-[18px] px-4 py-2.5 text-[13px] font-medium border lg-toast ${
               t.type === 'error'
-                ? 'bg-[#DC2626] text-white border-[#DC2626]'
+                ? 'bg-[#FF3B30]/92 dark:bg-[#FF453A]/92 text-white border-white/15'
                 : t.type === 'success'
-                ? 'bg-[#171A22] dark:bg-white text-white dark:text-[#171A22] border-transparent'
-                : 'bg-white dark:bg-[#1A1D24] text-[#171A22] dark:text-[#F8FAFC] border-[#E7EAF0] dark:border-[#30343D]'
+                ? 'bg-[#1D1D1F]/88 dark:bg-[#F5F5F7]/90 text-white dark:text-[#1D1D1F] border-white/10 dark:border-black/10'
+                : 'bg-white/85 dark:bg-[#2C2C2E]/82 text-[#1D1D1F] dark:text-[#F5F5F7] border-black/[0.08] dark:border-white/[0.12]'
             }`}
           >
-            <span>{t.text}</span>
-            <button type="button" onClick={() => dismissToast(t.id)} aria-label="Dismiss">
-              <X className="w-3.5 h-3.5 opacity-75" />
+            <span className="min-w-0 break-words leading-snug">{t.text}</span>
+            <button
+              type="button"
+              onClick={() => dismissToast(t.id)}
+              aria-label="Dismiss"
+              className="shrink-0 p-0.5 rounded-full hover:opacity-100 opacity-75 transition"
+            >
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         ))}

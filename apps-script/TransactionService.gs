@@ -26,9 +26,10 @@ function addTransaction(params) {
     var txType = String(params.transactionType || 'Lending');
     var hasPersonId = Boolean(String(params.personId || '').trim());
     var person = null;
+    var isStandaloneLending = Boolean(params.customFields && params.customFields.lendingModule) && Boolean(String(params.personName || '').trim());
     if (hasPersonId) {
       person = assertPersonExists_(params.personId);
-    } else if (txType !== 'Expense') {
+    } else if (txType !== 'Expense' && txType !== 'Income' && !isStandaloneLending) {
       throw new Error('Person ID is required for ' + txType + ' transactions.');
     }
 
@@ -87,7 +88,9 @@ function updateTransaction(params) {
 
     var updates = {
       'Date': date,
+      'Person Name': params.personName !== undefined && String(params.personName).trim() ? String(params.personName).trim() : existing.personName,
       'Transaction Type': String(params.transactionType || existing.transactionType),
+      'Transaction Mode': String(params.transactionMode || existing.transactionMode),
       'Description': String(params.description || ''),
       'Amount': amount,
       'Currency': currency,
@@ -96,6 +99,7 @@ function updateTransaction(params) {
       'Payment Method': String(params.paymentMethod || ''),
       'Reference Number': String(params.referenceNumber !== undefined ? params.referenceNumber : (existing.referenceNumber || '')),
       'Reference / Notes': String(params.notes !== undefined ? params.notes : (existing.notes || '')),
+      'EMI Plan ID': String(params.emiPlanId !== undefined ? params.emiPlanId : (existing.emiPlanId || '')),
       'Reduces Principal': params.reducesPrincipal ? 'TRUE' : 'FALSE',
       'Custom Fields JSON': JSON.stringify(params.customFields || existing.customFields || {}),
       'Updated At': new Date().toISOString()

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { BrandName } from './BrandLogo';
@@ -18,7 +19,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       <button
         type="button"
         onClick={install}
-        className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-gradient px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:opacity-95 active:scale-[0.98] transition whitespace-nowrap shrink-0 min-h-[40px]"
+        className="w-full apple-btn-primary-sm"
       >
         <Download className="w-4 h-4" />
         <span>{compact ? 'Install' : 'Install App'}</span>
@@ -31,51 +32,54 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       <button
         type="button"
         onClick={() => setShowIOSGuide(true)}
-        className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#E7EAF0] dark:border-[#30343D] bg-white dark:bg-[#1A1D24] px-3.5 py-2 text-xs font-medium text-[#171A22] dark:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-[#232730] active:scale-[0.98] transition whitespace-nowrap shrink-0 min-h-[40px]"
+        className="w-full apple-btn-secondary-sm"
       >
-        <Smartphone className="w-4 h-4 text-[#1677FF]" />
+        <Smartphone className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />
         <span>{isIOS ? 'Add to iPhone' : 'Install Guide'}</span>
       </button>
 
-      {showIOSGuide && (
+      {showIOSGuide &&
+        typeof document !== 'undefined' &&
+        createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center lg-backdrop p-0 sm:p-4"
           onClick={() => setShowIOSGuide(false)}
         >
           <div
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#1A1D24] border border-[#E7EAF0] dark:border-[#30343D] p-6 pb-safe shadow-xl"
+            className="w-full sm:max-w-md rounded-t-[28px] sm:rounded-[26px] lg-sheet border-t border-x-0 border-b-0 sm:border p-6 pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="w-10 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto mb-4 sm:hidden" />
+            <div className="w-9 h-1 rounded-full bg-[#C7C7CC] dark:bg-[#48484A] mx-auto mb-4 sm:hidden" />
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-semibold text-[#171A22] dark:text-[#F8FAFC] flex items-baseline gap-1.5">
+              <h3 className="text-[17px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7] flex items-baseline gap-1.5">
                 <span>Install</span>
-                <BrandName size="lg" />
+                <BrandName size="md" />
               </h3>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="p-2 rounded-xl text-[#747B8A] hover:bg-slate-100 dark:hover:bg-[#232730]"
+                className="h-8 w-8 rounded-full lg-well border flex items-center justify-center text-[#6E6E73] dark:text-[#98989D] hover:bg-black/[0.05] dark:hover:bg-white/[0.1] transition"
                 aria-label="Close install guide"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="mt-2 text-sm text-[#747B8A] dark:text-[#9CA3AF]">
-              Install FinLens on your Home Screen for a full-screen, offline-ready native experience.
+            <p className="mt-2 text-[14px] text-[#6E6E73] dark:text-[#98989D] leading-relaxed">
+              Install FinLens on your Home Screen for a full-screen, offline-ready experience.
             </p>
-            <ol className="mt-4 space-y-3 text-sm text-[#171A22] dark:text-[#F8FAFC]">
+            <ol className="mt-5 space-y-3.5 text-[14px] text-[#1D1D1F] dark:text-[#F5F5F7]">
               <li className="flex items-start gap-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#1677FF]/10 text-xs font-semibold text-[#1677FF]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 text-[12px] font-semibold text-[#007AFF] dark:text-[#0A84FF]">
                   1
                 </span>
                 <span>
                   On iPhone or iPad, open this page in <strong>Safari</strong> and tap the{' '}
-                  <Share className="inline w-4 h-4 text-[#1677FF]" /> <strong>Share</strong> button.
+                  <Share className="inline w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />{' '}
+                  <strong>Share</strong> button.
                 </span>
               </li>
               <li className="flex items-start gap-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#1677FF]/10 text-xs font-semibold text-[#1677FF]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 text-[12px] font-semibold text-[#007AFF] dark:text-[#0A84FF]">
                   2
                 </span>
                 <span>
@@ -83,7 +87,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
                 </span>
               </li>
               <li className="flex items-start gap-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#1677FF]/10 text-xs font-semibold text-[#1677FF]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 text-[12px] font-semibold text-[#007AFF] dark:text-[#0A84FF]">
                   3
                 </span>
                 <span>
@@ -94,12 +98,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
             <button
               type="button"
               onClick={() => setShowIOSGuide(false)}
-              className="mt-6 w-full rounded-xl bg-brand-gradient py-3 text-sm font-semibold text-white"
+              className="mt-6 w-full apple-btn-primary"
             >
               Got it
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

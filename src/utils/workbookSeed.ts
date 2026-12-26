@@ -25,6 +25,7 @@ export const WORKSHEET_TABS = [
 
 export const DEFAULT_SETTINGS: AppSettings = {
   appName: 'FinLens',
+  userName: '',
   defaultCurrency: 'INR',
   supportedCurrencies: ['INR', 'USD', 'EUR', 'GBP', 'AED'],
   exchangeRatesToINR: {
@@ -36,7 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   dateFormat: 'DD/MM/YYYY',
   numberFormat: 'en-IN',
-  theme: 'light',
+  theme: 'dark',
   language: 'English',
   sessionTimeoutMinutes: 15,
   pinLength: 4,
@@ -48,7 +49,9 @@ export const DEFAULT_LISTS: ListsConfig = {
   transactionTypes: [
     'Expense',
     'Lending',
+    'Borrowing',
     'Repayment',
+    'Income',
     'Interest Earned',
     'Interest Adjustment',
     'Fee',

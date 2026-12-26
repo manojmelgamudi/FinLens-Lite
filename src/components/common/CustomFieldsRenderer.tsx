@@ -1,5 +1,6 @@
 import React from 'react';
 import { CustomFieldDefinition, CustomFieldEntity } from '../../types/finance';
+import { getTodayISO } from '../../utils/calculations';
 
 interface CustomFieldsRendererProps {
   entity: CustomFieldEntity;
@@ -25,22 +26,22 @@ export const CustomFieldsRenderer: React.FC<CustomFieldsRendererProps> = ({
   };
 
   return (
-    <div className="pt-3 border-t border-[#E7EAF0] dark:border-[#30343D] space-y-3">
-      <p className="text-xs font-semibold text-[#747B8A] dark:text-[#9CA3AF]">Custom Fields</p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <div className="pt-4 border-t border-[#E5E5EA] dark:border-[#38383A] space-y-3">
+      <p className="text-[12px] font-medium uppercase tracking-wider text-[#86868B] dark:text-[#8E8E93]">
+        Custom Fields
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {fields.map((field, idx) => {
           const val = values[field.key];
-          const inputClass =
-            'w-full min-w-0 max-w-full rounded-full border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-4 py-2.5 text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40';
 
           return (
             <div
               key={`${field.id || 'cf'}-${idx}`}
               className={`min-w-0 ${field.fieldType === 'Long text' ? 'sm:col-span-2' : ''}`}
             >
-              <label className="block text-xs font-medium text-[#747B8A] dark:text-[#9CA3AF] mb-1">
+              <label className="apple-label">
                 {field.label}
-                {field.required && <span className="text-[#DC2626] ml-1">*</span>}
+                {field.required && <span className="text-[#FF3B30] ml-1">*</span>}
               </label>
 
               {field.fieldType === 'Short text' && (
@@ -49,7 +50,7 @@ export const CustomFieldsRenderer: React.FC<CustomFieldsRendererProps> = ({
                   required={field.required}
                   value={String(val ?? '')}
                   onChange={(e) => setVal(field.key, e.target.value)}
-                  className={inputClass}
+                  className="apple-input"
                 />
               )}
 
@@ -59,7 +60,7 @@ export const CustomFieldsRenderer: React.FC<CustomFieldsRendererProps> = ({
                   required={field.required}
                   value={String(val ?? '')}
                   onChange={(e) => setVal(field.key, e.target.value)}
-                  className="w-full min-w-0 max-w-full rounded-2xl border border-[#E7EAF0] dark:border-[#30343D] bg-[#F7F8FA] dark:bg-[#101216] px-3.5 py-2.5 text-base sm:text-sm text-[#171A22] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1677FF]/40"
+                  className="apple-textarea"
                 />
               )}
 
@@ -70,7 +71,7 @@ export const CustomFieldsRenderer: React.FC<CustomFieldsRendererProps> = ({
                   required={field.required}
                   value={val === undefined || val === null ? '' : String(val)}
                   onChange={(e) => setVal(field.key, e.target.value === '' ? '' : Number(e.target.value))}
-                  className={`${inputClass} tabular-nums`}
+                  className="apple-input tabular-nums"
                 />
               )}
 
@@ -78,9 +79,14 @@ export const CustomFieldsRenderer: React.FC<CustomFieldsRendererProps> = ({
                 <input
                   type="date"
                   required={field.required}
+                  max={getTodayISO()}
                   value={String(val ?? '')}
-                  onChange={(e) => setVal(field.key, e.target.value)}
-                  className={inputClass}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    const today = getTodayISO();
+                    setVal(field.key, next && next > today ? today : next);
+                  }}
+                  className="apple-input"
                 />
               )}
 
@@ -89,7 +95,7 @@ export const CustomFieldsRenderer: React.FC<CustomFieldsRendererProps> = ({
                   required={field.required}
                   value={String(val ?? '')}
                   onChange={(e) => setVal(field.key, e.target.value)}
-                  className={inputClass}
+                  className="apple-input"
                 >
                   <option value="">Select {field.label}</option>
                   {field.options.map((opt, oIdx) => (
@@ -106,9 +112,9 @@ export const CustomFieldsRenderer: React.FC<CustomFieldsRendererProps> = ({
                     type="checkbox"
                     checked={Boolean(val)}
                     onChange={(e) => setVal(field.key, e.target.checked)}
-                    className="h-4 w-4 rounded border-[#E7EAF0] text-[#1677FF] focus:ring-[#1677FF]"
+                    className="h-4 w-4 rounded accent-[#007AFF]"
                   />
-                  <span className="text-sm text-[#171A22] dark:text-[#F8FAFC]">Enabled</span>
+                  <span className="text-[14px] text-[#1D1D1F] dark:text-[#F5F5F7]">Enabled</span>
                 </label>
               )}
 
@@ -117,7 +123,7 @@ export const CustomFieldsRenderer: React.FC<CustomFieldsRendererProps> = ({
                   required={field.required}
                   value={String(val ?? '')}
                   onChange={(e) => setVal(field.key, e.target.value)}
-                  className={inputClass}
+                  className="apple-input"
                 >
                   <option value="">Select</option>
                   <option value="Yes">Yes</option>
